@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "skills": {
+    "spatie-laravel-php": {
+      "source": "spatie/guidelines-skills",
+      "commit": "eca8f60254f87fb4b2afed002494c969ee144841",
+      "sourceType": "github",
+      "skillPath": "resources/boost/skills/spatie-laravel-php/SKILL.md",
+      "computedHash": "c15e18b408efd52a4cc1ef8357717fc5479cbb09718f25a4e6cebfe0d0087512",
+      "installMode": "copy"
+    },
+    "spatie-security": {
+      "source": "spatie/guidelines-skills",
+      "commit": "eca8f60254f87fb4b2afed002494c969ee144841",
+      "sourceType": "github",
+      "skillPath": "resources/boost/skills/spatie-security/SKILL.md",
+      "computedHash": "1ac174a842a946190d9b648f2b9d9969bd4438236a8b92112551e592f34f915f",
+      "installMode": "copy"
+    }
+  }
+}
