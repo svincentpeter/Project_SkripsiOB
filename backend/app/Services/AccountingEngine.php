@@ -19,7 +19,7 @@ class AccountingEngine
      * pengendalian aplikasi SIA). Uang keluar melebihi saldo ditolak, termasuk bila jurnal bertanggal mundur
      * membuat saldo hari-hari sesudahnya negatif.
      */
-    public const NON_NEGATIVE_ACCOUNTS = ['1-1000', '1-1001'];
+    public const NON_NEGATIVE_ACCOUNTS = ['1-101', '1-102'];
 
     /**
      * Satu-satunya pintu pembukuan jurnal. Aturan: minimal dua baris bernilai, tanpa nominal negatif,
@@ -52,6 +52,9 @@ class AccountingEngine
         PeriodLock::assertOpen($date);
 
         return DB::transaction(function () use ($referenceType, $referenceId, $description, $lines, $date, $branchId, $reversalOfId, $totalDebit, $totalCredit) {
+            PeriodLock::assertOpen($date);
+            self::assertAccountsExist($lines);
+
             $entry = JournalEntry::create([
                 'entry_number' => DocumentNumber::next(JournalEntry::class, 'entry_number', 'JRN', $date),
                 'entry_date' => $date,
@@ -77,11 +80,93 @@ class AccountingEngine
     }
 
     /**
+     * Memperbarui satu-satunya jurnal sinkronisasi saldo awal (`SALDO_AWAL`) secara idempoten lewat pintu
+     * AccountingEngine sehingga aturan debit = kredit, period lock, dan validitas akun tetap ditegakkan.
+     *
+     * @param  array<int, array{account_id: int, debit?: float|int|string, credit?: float|int|string, note?: ?string}>  $items
+     *
+     * @throws AccountingUnbalancedException
+     * @throws PosRuleException
+     */
+    public function replaceOpeningSyncEntry(
+        JournalEntry $entry,
+        array $items,
+        string $entryDate,
+        string $description
+    ): JournalEntry {
+        if ($entry->reference_type !== 'SALDO_AWAL') {
+            throw new PosRuleException('Jurnal yang sudah dibukukan tidak dapat diubah langsung; gunakan jurnal pembalik.');
+        }
+
+        $lines = self::normalizeLines($items);
+        $totalDebit = round(array_sum(array_column($lines, 'debit')), 2);
+        $totalCredit = round(array_sum(array_column($lines, 'credit')), 2);
+
+        if (self::cents($totalDebit) !== self::cents($totalCredit)) {
+            throw new AccountingUnbalancedException($totalDebit, $totalCredit);
+        }
+
+        $date = Carbon::parse($entryDate)->toDateString();
+
+        return DB::transaction(function () use ($entry, $lines, $date, $description, $totalDebit, $totalCredit) {
+            $locked = JournalEntry::lockForUpdate()->findOrFail($entry->id);
+            if ($locked->reference_type !== 'SALDO_AWAL') {
+                throw new PosRuleException('Jurnal yang sudah dibukukan tidak dapat diubah langsung; gunakan jurnal pembalik.');
+            }
+
+            PeriodLock::assertOpen($locked->entry_date->toDateString());
+            PeriodLock::assertOpen($date);
+            self::assertAccountsExist($lines);
+
+            $locked->items()->delete();
+            foreach ($lines as $line) {
+                JournalItem::create($line + ['journal_entry_id' => $locked->id]);
+            }
+
+            $locked->update([
+                'entry_date' => $date,
+                'description' => $description,
+                'total_debit' => $totalDebit,
+                'total_credit' => $totalCredit,
+                'status' => 'POSTED',
+            ]);
+
+            self::assertNonNegative($lines, $date, $locked->reference_type);
+
+            return $locked->fresh(['items.account']);
+        });
+    }
+
+    /**
+     * Menghapus jurnal sinkronisasi saldo awal (`SALDO_AWAL`) saat seluruh rincian workspace bernilai Rp 0.
+     *
+     * @throws PosRuleException
+     */
+    public function deleteOpeningSyncEntry(JournalEntry $entry): void
+    {
+        if ($entry->reference_type !== 'SALDO_AWAL') {
+            throw new PosRuleException('Jurnal yang sudah dibukukan tidak dapat dihapus; gunakan jurnal pembalik.');
+        }
+
+        DB::transaction(function () use ($entry) {
+            $locked = JournalEntry::lockForUpdate()->findOrFail($entry->id);
+            if ($locked->reference_type !== 'SALDO_AWAL') {
+                throw new PosRuleException('Jurnal yang sudah dibukukan tidak dapat dihapus; gunakan jurnal pembalik.');
+            }
+
+            PeriodLock::assertOpen($locked->entry_date->toDateString());
+
+            $locked->items()->delete();
+            $locked->delete();
+        });
+    }
+
+    /**
      * Dicek setelah baris disisipkan: nomor JRN bulan ini sudah terkunci, dan saldo dibaca dengan current read
      * (sharedLock) sehingga jurnal yang baru di-commit ikut terhitung dan dua pengeluaran bersamaan tidak
      * sama-sama lolos. Hanya jurnal yang mengkredit akun terjaga yang diperiksa; uang masuk tidak bisa membuat minus.
      * Kas laci dinilai seperti CashSessionService::bookBalance (ledger + selisih shift PENDING). Jurnal persetujuan
-     * shift dikecualikan: ia menyamakan 1-1000 dengan uang fisik yang dihitung (>= 0), bukan uang keluar.
+     * shift dikecualikan: ia menyamakan 1-101 dengan uang fisik yang dihitung (>= 0), bukan uang keluar.
      *
      * @param  list<array{account_id: int, debit: float, credit: float, note: ?string}>  $lines
      *
@@ -163,6 +248,20 @@ class AccountingEngine
         }
 
         return $lines;
+    }
+
+    /**
+     * @param  list<array{account_id: int, debit: float, credit: float, note: ?string}>  $lines
+     *
+     * @throws PosRuleException
+     */
+    private static function assertAccountsExist(array $lines): void
+    {
+        $ids = array_values(array_unique(array_column($lines, 'account_id')));
+        $found = Account::whereIn('id', $ids)->count();
+        if ($found !== count($ids)) {
+            throw new PosRuleException('Salah satu akun tujuan pada jurnal tidak ditemukan di bagan akun (COA).');
+        }
     }
 
     private static function cents(float $amount): int

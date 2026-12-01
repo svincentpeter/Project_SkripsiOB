@@ -46,7 +46,7 @@ class CartLines
             $overrideType = null;
             $overrideReason = null;
 
-            // Barang harus lewat katalog + penerimaan barang agar punya HPP FIFO; item manual hanya jasa (4-1001, tanpa HPP).
+            // Barang harus lewat katalog + penerimaan barang agar punya HPP FIFO; item manual hanya jasa (4-102, tanpa HPP).
             if ($type === 'PRODUCT' && $isManual) {
                 throw new PosRuleException("Barang \"{$name}\" belum terdaftar di katalog. Daftarkan produknya dan catat penerimaan barangnya dulu; item manual hanya untuk jasa.");
             }

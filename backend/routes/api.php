@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\v1\AuthController;
 use App\Http\Controllers\Api\v1\BankReconciliationController;
 use App\Http\Controllers\Api\v1\BrandPricingController;
 use App\Http\Controllers\Api\v1\CalkController;
+use App\Http\Controllers\Api\v1\CustomerController;
 use App\Http\Controllers\Api\v1\DailyReportController;
 use App\Http\Controllers\Api\v1\FixedAssetController;
 use App\Http\Controllers\Api\v1\CashMovementController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\Api\v1\ServiceMasterController;
 use App\Http\Controllers\Api\v1\StockReconciliationApiController;
 use App\Http\Controllers\Api\v1\SupplierController;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -36,22 +38,25 @@ Route::prefix('v1')->group(function () {
     // Publik: cek kesehatan, login, dan notifikasi server Midtrans
     // ---------------------------------------------------------------
     Route::get('/health', function () {
+        $healthy = true;
         try {
             DB::connection()->getPdo();
-            $dbName = DB::connection()->getDatabaseName();
+            $dbName = config('app.debug') ? DB::connection()->getDatabaseName() : null;
             $dbStatus = 'connected';
         } catch (\Throwable $e) {
+            Log::error('Health check database connection failed', ['exception' => $e]);
+            $healthy = false;
             $dbName = null;
-            $dbStatus = 'disconnected: ' . $e->getMessage();
+            $dbStatus = 'disconnected';
         }
 
         return response()->json([
-            'status' => 'healthy',
+            'status' => $healthy ? 'healthy' : 'unhealthy',
             'app' => 'Omah Ban POS & SIA SAK EMKM Cabang 3',
             'database' => $dbName,
             'database_status' => $dbStatus,
             'timestamp' => now()->toIso8601String(),
-        ]);
+        ], $healthy ? 200 : 503);
     });
 
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -106,10 +111,10 @@ Route::prefix('v1')->group(function () {
         });
         Route::middleware('permission:pos,receipt')->group(function () {
             Route::get('pos/transactions', [PosController::class, 'index']);
-            Route::get('pos/transactions/{id}', [PosController::class, 'show']);
+            Route::get('pos/transactions/{id}', [PosController::class, 'show'])->whereNumber('id');
         });
-        Route::post('pos/transactions/{id}/void', [PosController::class, 'void'])->middleware('permission:sale_void');
-        Route::post('pos/transactions/{id}/returns', [PosController::class, 'salesReturn'])->middleware('permission:sales_return');
+        Route::post('pos/transactions/{id}/void', [PosController::class, 'void'])->whereNumber('id')->middleware('permission:sale_void');
+        Route::post('pos/transactions/{id}/returns', [PosController::class, 'salesReturn'])->whereNumber('id')->middleware('permission:sales_return');
 
         // Shift kasir (satu laci = akun 1-1000); selisih kas dijurnal saat pemilik menyetujui
         Route::get('cash-sessions/current', [CashSessionController::class, 'current'])->middleware('permission:cash_session,cash_session_approve');
@@ -132,18 +137,18 @@ Route::prefix('v1')->group(function () {
         Route::get('settings/payment-providers', [PaymentMethodSettingController::class, 'indexProviders'])->middleware('permission:role_settings,pos');
         Route::middleware('permission:role_settings')->group(function () {
             Route::post('settings/payment-providers', [PaymentMethodSettingController::class, 'storeProvider']);
-            Route::put('settings/payment-providers/{id}', [PaymentMethodSettingController::class, 'updateProvider']);
-            Route::delete('settings/payment-providers/{id}', [PaymentMethodSettingController::class, 'deleteProvider']);
+            Route::put('settings/payment-providers/{id}', [PaymentMethodSettingController::class, 'updateProvider'])->whereNumber('id');
+            Route::delete('settings/payment-providers/{id}', [PaymentMethodSettingController::class, 'deleteProvider'])->whereNumber('id');
         });
 
         // Inventory Restock, Movements & Opname
         Route::post('inventory/restock', [InventoryController::class, 'restock'])->middleware('permission:goods_receipt');
         Route::get('purchases', [PurchaseController::class, 'index'])->middleware('permission:goods_receipt,accounts_payable,purchase_return');
         Route::middleware('permission:purchase_return')->group(function () {
-            Route::post('purchases/{id}/returns', [PurchaseController::class, 'returnGoods']);
-            Route::post('purchases/{id}/cancel', [PurchaseController::class, 'cancel']);
+            Route::post('purchases/{id}/returns', [PurchaseController::class, 'returnGoods'])->whereNumber('id');
+            Route::post('purchases/{id}/cancel', [PurchaseController::class, 'cancel'])->whereNumber('id');
         });
-        Route::post('purchases/{id}/payments', [PurchaseController::class, 'pay'])->middleware('permission:accounts_payable');
+        Route::post('purchases/{id}/payments', [PurchaseController::class, 'pay'])->whereNumber('id')->middleware('permission:accounts_payable');
         Route::get('inventory/stock-movements', [InventoryController::class, 'stockMovements'])->middleware('permission:inventory_view');
         Route::get('inventory/valuation', [InventoryController::class, 'valuation'])->middleware('permission:inventory_view');
         Route::post('inventory/opening-balance', [InventoryController::class, 'openingBalance'])->middleware('permission:accounting_hub');
@@ -183,8 +188,8 @@ Route::prefix('v1')->group(function () {
             Route::get('expense-categories', [ExpenseController::class, 'categories']);
             Route::get('expenses', [ExpenseController::class, 'index']);
             Route::post('expenses', [ExpenseController::class, 'store']);
-            Route::get('expenses/{id}', [ExpenseController::class, 'show']);
-            Route::post('expenses/{id}/void', [ExpenseController::class, 'void']);
+            Route::get('expenses/{id}', [ExpenseController::class, 'show'])->whereNumber('id');
+            Route::post('expenses/{id}/void', [ExpenseController::class, 'void'])->whereNumber('id');
         });
 
         // SAK EMKM (SP4): aset tetap & penyusutan, jurnal penyesuaian, rekonsiliasi bank, CALK
@@ -209,6 +214,16 @@ Route::prefix('v1')->group(function () {
         });
         Route::get('reports/calk', [CalkController::class, 'show'])->middleware('permission:financial_reports,accounting_hub');
 
+        // Master Pelanggan (untuk Buku Pembantu Piutang & Saldo Awal)
+        Route::middleware('permission:pos,accounting_hub,accounts_receivable')->group(function () {
+            Route::get('customers', [CustomerController::class, 'index']);
+            Route::post('customers', [CustomerController::class, 'store']);
+        });
+        Route::middleware('permission:accounting_hub')->group(function () {
+            Route::put('customers/{id}', [CustomerController::class, 'update'])->whereNumber('id');
+            Route::delete('customers/{id}', [CustomerController::class, 'destroy'])->whereNumber('id');
+        });
+
         // SAK EMKM Accounting Hub & Reports
         Route::prefix('accounting')->group(function () {
             Route::middleware('permission:accounting_hub')->group(function () {
@@ -221,14 +236,33 @@ Route::prefix('v1')->group(function () {
                 Route::post('periods/close', [AccountingPeriodController::class, 'close']);
                 Route::post('periods/{period}/reopen', [AccountingPeriodController::class, 'reopen'])->where('period', '\d{4}-\d{2}');
                 Route::get('opening-balance', [OpeningBalanceController::class, 'show']);
-                Route::get('opening-balance/summary', [OpeningBalanceController::class, 'summary']);
                 Route::post('opening-balance', [OpeningBalanceController::class, 'store']);
+                Route::post('opening-balance/accounts/{entryNumber}/void', [OpeningBalanceController::class, 'voidAccount']);
+                Route::get('opening-balance/drafts', [OpeningBalanceController::class, 'getDrafts']);
+                Route::post('opening-balance/drafts', [OpeningBalanceController::class, 'storeDraft']);
+                Route::delete('opening-balance/drafts/{id}', [OpeningBalanceController::class, 'destroyDraft'])->whereNumber('id');
+                Route::post('opening-balance/sync', [OpeningBalanceController::class, 'syncToCoa']);
+                Route::get('opening-balance/workspace', [OpeningBalanceController::class, 'getWorkspace']);
+                Route::post('opening-balance/workspace/inventory', [OpeningBalanceController::class, 'storeWorkspaceInventory']);
+                Route::delete('opening-balance/workspace/inventory/{id}', [OpeningBalanceController::class, 'deleteWorkspaceInventory'])->whereNumber('id');
+                Route::post('opening-balance/workspace/receivables', [OpeningBalanceController::class, 'storeWorkspaceReceivables']);
+                Route::delete('opening-balance/workspace/receivables/{id}', [OpeningBalanceController::class, 'deleteWorkspaceReceivable'])->whereNumber('id');
+                Route::post('opening-balance/workspace/payables', [OpeningBalanceController::class, 'storeWorkspacePayables']);
+                Route::delete('opening-balance/workspace/payables/{id}', [OpeningBalanceController::class, 'deleteWorkspacePayable'])->whereNumber('id');
+                Route::post('opening-balance/workspace/sync-coa', [OpeningBalanceController::class, 'syncWorkspaceToCoa']);
+                Route::get('opening-balance/inventory', [OpeningBalanceController::class, 'listInventory']);
                 Route::post('opening-balance/inventory', [OpeningBalanceController::class, 'storeInventory']);
-                Route::get('opening-balance/receivables', [OpeningBalanceController::class, 'listReceivables']);
+                Route::post('opening-balance/inventory/{reference}/void', [OpeningBalanceController::class, 'voidInventory']);
                 Route::post('opening-balance/receivables', [OpeningBalanceController::class, 'storeReceivable']);
-                Route::post('opening-balance/receivables/{id}/payments', [OpeningBalanceController::class, 'payReceivable'])->whereNumber('id');
+                Route::post('opening-balance/receivables/{id}/void', [OpeningBalanceController::class, 'voidReceivable'])->whereNumber('id');
                 Route::get('opening-balance/payables', [OpeningBalanceController::class, 'listPayables']);
                 Route::post('opening-balance/payables', [OpeningBalanceController::class, 'storePayable']);
+                Route::post('opening-balance/payables/{id}/void', [OpeningBalanceController::class, 'voidPayable'])->whereNumber('id');
+            });
+            Route::middleware('permission:accounting_hub,accounts_receivable')->group(function () {
+                Route::get('opening-balance/summary', [OpeningBalanceController::class, 'summary']);
+                Route::get('opening-balance/receivables', [OpeningBalanceController::class, 'listReceivables']);
+                Route::post('opening-balance/receivables/{id}/payments', [OpeningBalanceController::class, 'payReceivable'])->whereNumber('id');
             });
             Route::get('financial-statements', [AccountingReportController::class, 'financialStatements'])->middleware('permission:financial_reports,accounting_hub');
             Route::get('cash-flow', [AccountingReportController::class, 'cashFlow'])->middleware('permission:financial_reports,accounting_hub');

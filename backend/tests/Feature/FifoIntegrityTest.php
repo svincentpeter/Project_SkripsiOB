@@ -17,7 +17,7 @@ use Tests\Concerns\CreatesPosFixtures;
 use Tests\TestCase;
 
 /**
- * Buku 1-2000 harus selalu sama dengan Σ sisa × modal batch: penjualan tanpa lapisan FIFO ditolak,
+ * Buku 1-104 harus selalu sama dengan Σ sisa × modal batch: penjualan tanpa lapisan FIFO ditolak,
  * opname memperbaiki lapisan, dan void memulihkan unit tanpa baris alokasi senilai HPP yang dulu dijurnal.
  */
 class FifoIntegrityTest extends TestCase
@@ -53,10 +53,10 @@ class FifoIntegrityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.adjustments.0.difference', 0);
         $this->assertSame(5, (int) $product->batches()->sum('remaining_qty'));
-        // 2 unit tanpa batch dibuat ulang di modal batch terakhir (500rb): kelebihan nilai ke 5-2000, tanpa mutasi stok.
+        // 2 unit tanpa batch dibuat ulang di modal batch terakhir (500rb): kelebihan nilai ke 5-102, tanpa mutasi stok.
         $journal = $this->journalByAccount($opname->json('data.reference'), 'STOCK_OPNAME');
-        $this->assertEquals(1000000, $journal['1-2000']['debit']);
-        $this->assertEquals(1000000, $journal['5-2000']['credit']);
+        $this->assertEquals(1000000, $journal['1-104']['debit']);
+        $this->assertEquals(1000000, $journal['5-102']['credit']);
         $this->assertTrue(StockMovement::where('reference_id', $opname->json('data.reference'))->doesntExist());
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
 

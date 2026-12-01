@@ -15,22 +15,22 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Shift kasir untuk satu laci. Laci = akun 1-1000, jadi hanya uang tunai yang masuk hitungan.
- * Kas seharusnya = kas awal + Σ mutasi 1-1000 yang dibukukan selama shift (penjualan tunai, biaya dari laci,
+ * Shift kasir untuk satu laci. Laci = akun 1-101, jadi hanya uang tunai yang masuk hitungan.
+ * Kas seharusnya = kas awal + Σ mutasi 1-101 yang dibukukan selama shift (penjualan tunai, biaya dari laci,
  * void, pembelian tunai, setor bank, prive, modal, retur tunai, ...). Selisih wajib diberi alasan; pemilik
- * menyetujui dan saat itu selisihnya dijurnal ke 6-1010 sehingga saldo 1-1000 sama dengan kas fisik.
+ * menyetujui dan saat itu selisihnya dijurnal ke 6-110 sehingga saldo 1-101 sama dengan kas fisik.
  */
 class CashSessionService
 {
-    public const CASH = '1-1000';
+    public const CASH = '1-101';
 
-    public const VARIANCE_ACCOUNT = '6-1010';
+    public const VARIANCE_ACCOUNT = '6-110';
 
     public const REFERENCE_TYPE = 'CASH_SESSION_VARIANCE';
 
     /**
-     * Percobaan ulang saat deadlock (1213). Siklus yang tersisa melewati antrean kunci baris 1-1000, mis. checkout
-     * (S 1-1000, menunggu nomor JRN) ↔ biaya tunai (memegang nomor JRN, menunggu S 1-1000 di belakang X yang antre).
+     * Percobaan ulang saat deadlock (1213). Siklus yang tersisa melewati antrean kunci baris 1-101, mis. checkout
+     * (S 1-101, menunggu nomor JRN) ↔ biaya tunai (memegang nomor JRN, menunggu S 1-101 di belakang X yang antre).
      */
     private const ATTEMPTS = 3;
 
@@ -51,6 +51,8 @@ class CashSessionService
         'MANUAL_ADJUSTMENT' => 'Jurnal penyesuaian',
         'MANUAL_REVERSAL' => 'Pembalik jurnal penyesuaian',
         'ACCOUNT_OPENING' => 'Saldo awal kas',
+        'OPENING_REVERSAL' => 'Pembatalan saldo awal kas',
+        'RECEIVABLE_PAYMENT' => 'Pelunasan piutang tunai',
         'SALES_RETURN' => 'Retur penjualan (refund tunai)',
         'PURCHASE_RETURN' => 'Retur pembelian (refund tunai supplier)',
         'GOODS_RECEIPT_CANCEL' => 'Batal penerimaan barang (refund tunai)',
@@ -64,9 +66,9 @@ class CashSessionService
 
     /**
      * Shift yang sedang dibuka; 422 bila belum ada. Dipakai checkout tunai (dan retur tunai), di dalam transaksi.
-     * Kunci S baris akun 1-1000 lebih dulu: open/close/approve mengambil kunci X baris yang sama sebagai langkah
+     * Kunci S baris akun 1-101 lebih dulu: open/close/approve mengambil kunci X baris yang sama sebagai langkah
      * pertama, jadi close() menunggu sampai penjualan tunai commit (uang selalu masuk jendela shift) dan tidak ada
-     * siklus dengan kunci S FK yang diambil insert journal_items 1-1000. Lalu kunci S per primary key + cek ulang
+     * siklus dengan kunci S FK yang diambil insert journal_items 1-101. Lalu kunci S per primary key + cek ulang
      * status. Jangan mengunci lewat predikat status: next-key lock pada indeks status bentrok dengan approve().
      */
     public static function requireOpen(): CashSession
@@ -86,20 +88,20 @@ class CashSessionService
         return CashSession::where('status', CashSession::OPEN)->first();
     }
 
-    /** Saldo buku akun 1-1000 dari seluruh jurnal POSTED. */
+    /** Saldo buku akun 1-101 dari seluruh jurnal POSTED. */
     public static function ledgerBalance(): float
     {
         return round((float) self::cashItems()->sum(DB::raw('journal_items.debit - journal_items.credit')), 2);
     }
 
-    /** Isi laci menurut buku: saldo 1-1000 + selisih shift yang belum disetujui (belum dijurnal). */
+    /** Isi laci menurut buku: saldo 1-101 + selisih shift yang belum disetujui (belum dijurnal). */
     public static function bookBalance(): float
     {
         return round(self::ledgerBalance() + self::pendingAdjustment(), 2);
     }
 
     /**
-     * Selisih shift yang menunggu persetujuan OWNER (belum dijurnal ke 1-1000). Current read (sharedLock): snapshot
+     * Selisih shift yang menunggu persetujuan OWNER (belum dijurnal ke 1-101). Current read (sharedLock): snapshot
      * transaksi pemanggil bisa lebih tua dari close/approve yang baru di-commit, sedangkan saldo jurnal dibaca terkini.
      */
     public static function pendingAdjustment(): float

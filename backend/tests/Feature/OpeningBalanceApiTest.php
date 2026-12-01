@@ -20,35 +20,38 @@ class OpeningBalanceApiTest extends TestCase
 
         $res = $this->postJson('/api/v1/accounting/opening-balance', [
             'date' => '2025-01-01',
-            'balances' => ['1-1000' => 1500000, '1-1001' => 35000000, '1-3000' => 14000000, '1-3999' => 2000000],
+            'balances' => ['1-101' => 1500000, '1-102' => 35000000, '1-105' => 2500000, '2-102' => 500000],
         ])->assertCreated()->assertJsonPath('data.reference_type', 'ACCOUNT_OPENING');
 
         $this->assertEquals([
-            '1-1000' => [1500000, 0], '1-1001' => [35000000, 0], '1-3000' => [14000000, 0],
-            '1-3999' => [0, 2000000], '3-1000' => [0, 48500000],
+            '1-101' => [1500000, 0], '1-102' => [35000000, 0], '1-105' => [2500000, 0],
+            '2-102' => [0, 500000], '3-101' => [0, 38500000],
         ], $this->lines($res->json('data')));
 
         $this->getJson('/api/v1/accounting/opening-balance')->assertOk()->assertJsonPath('data.reference_type', 'ACCOUNT_OPENING');
-        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-1000' => 1]])->assertStatus(422);
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-101' => 1]])->assertStatus(422);
     }
 
     public function test_accumulated_deficit_is_debited_to_retained_earnings(): void
     {
         $res = $this->postJson('/api/v1/accounting/opening-balance', [
             'date' => '2025-01-01',
-            'balances' => ['1-1000' => 1000000, '3-2000' => -250000],
+            'balances' => ['1-101' => 1000000, '3-102' => -250000],
         ])->assertCreated();
 
         $this->assertEquals([
-            '1-1000' => [1000000, 0], '3-2000' => [250000, 0], '3-1000' => [0, 1250000],
+            '1-101' => [1000000, 0], '3-102' => [250000, 0], '3-101' => [0, 1250000],
         ], $this->lines($res->json('data')));
     }
 
-    public function test_subledger_accounts_and_negative_assets_are_rejected(): void
+    public function test_subledger_accounts_prive_and_negative_assets_are_rejected(): void
     {
-        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-2000' => 100]])->assertStatus(422);
-        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-1000' => -100]])
-            ->assertStatus(422)->assertJsonValidationErrors('balances.1-1000');
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-104' => 100]])->assertStatus(422);
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-201' => 100]])->assertStatus(422);
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-202' => 100]])->assertStatus(422);
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['3-103' => 100]])->assertStatus(422);
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-101' => -100]])
+            ->assertStatus(422)->assertJsonValidationErrors('balances.1-101');
         $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => []])->assertStatus(422);
     }
 
@@ -56,6 +59,6 @@ class OpeningBalanceApiTest extends TestCase
     {
         $this->actingAsRole('KASIR');
         $this->getJson('/api/v1/accounting/opening-balance')->assertForbidden();
-        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-1000' => 1]])->assertForbidden();
+        $this->postJson('/api/v1/accounting/opening-balance', ['date' => '2025-01-01', 'balances' => ['1-101' => 1]])->assertForbidden();
     }
 }

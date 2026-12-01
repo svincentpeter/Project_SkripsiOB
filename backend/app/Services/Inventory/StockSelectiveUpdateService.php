@@ -73,7 +73,7 @@ class StockSelectiveUpdateService
         $userId = $options['user_id'] ?? (auth()->id() ?? 1);
         $contextMonth = now()->format('Y-m');
 
-        // Perubahan stok/biaya batch dijurnal sebagai selisih persediaan (5-2000).
+        // Perubahan stok/biaya batch dijurnal sebagai selisih persediaan (5-102).
         $out = app(InventoryValueJournal::class)->record(function () use (
             $items,
             $updateCost,

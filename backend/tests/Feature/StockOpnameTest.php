@@ -35,8 +35,8 @@ class StockOpnameTest extends TestCase
 
         // 2 unit @400rb + 1 unit @600rb = 1,4 jt
         $lines = collect($res->json('data.journal.lines'));
-        $this->assertEquals(1400000, $lines->firstWhere('account_code', '5-2000')['debit']);
-        $this->assertEquals(1400000, $lines->firstWhere('account_code', '1-2000')['credit']);
+        $this->assertEquals(1400000, $lines->firstWhere('account_code', '5-102')['debit']);
+        $this->assertEquals(1400000, $lines->firstWhere('account_code', '1-104')['credit']);
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'reference_type' => 'STOCK_OPNAME', 'movement_type' => 'KELUAR', 'quantity' => 3]);
     }
@@ -52,8 +52,8 @@ class StockOpnameTest extends TestCase
 
         $this->assertSame(5, $product->fresh()->product_quantity);
         $lines = collect($res->json('data.journal.lines'));
-        $this->assertEquals(1300000, $lines->firstWhere('account_code', '1-2000')['debit']);
-        $this->assertEquals(1300000, $lines->firstWhere('account_code', '5-2000')['credit']);
+        $this->assertEquals(1300000, $lines->firstWhere('account_code', '1-104')['debit']);
+        $this->assertEquals(1300000, $lines->firstWhere('account_code', '5-102')['credit']);
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
 

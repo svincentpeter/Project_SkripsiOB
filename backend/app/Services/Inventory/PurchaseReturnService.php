@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Hanya unit yang masih tersisa di batch GR itu yang bisa dikembalikan (lapisan yang sudah terjual tidak), batch terbaru
  * lebih dulu. Nilai retur = Σ qty × modal batch, tepat sen (termasuk batch pecahan sen dari faktur). Untuk TEMPO nilai
- * itu mengurangi hutang 2-1000 lebih dulu; sisanya dikembalikan supplier ke kas/bank. Pembatalan GR yang belum tersentuh
+ * itu mengurangi hutang 2-101 lebih dulu; sisanya dikembalikan supplier ke kas/bank. Pembatalan GR yang belum tersentuh
  * membukukan jurnal cermin PURCHASE (tertaut reversal_of_id).
  */
 class PurchaseReturnService
@@ -37,9 +37,12 @@ class PurchaseReturnService
      */
     public function returnGoods(int $purchaseId, int $quantity, string $reason, ?string $refundAccount, User $user, ?int $productId = null): array
     {
-        // Tiga percobaan: korban deadlock (mis. nomor RTB pertama bulan itu, kunci FK 1-1000 saat refund ke laci) diulang.
+        // Tiga percobaan: korban deadlock (mis. nomor RTB pertama bulan itu, kunci FK 1-101 saat refund ke laci) diulang.
         return DB::transaction(function () use ($purchaseId, $quantity, $reason, $refundAccount, $user, $productId) {
             $purchase = Purchase::lockForUpdate()->findOrFail($purchaseId);
+            if (str_starts_with((string) $purchase->purchase_number, \App\Services\Accounting\OpeningSubledgerService::PAYABLE_PREFIX.'-')) {
+                throw new PosRuleException("Dokumen {$purchase->purchase_number} adalah saldo awal utang, bukan penerimaan barang fisik. Batalkan melalui menu Saldo Awal Utang.");
+            }
             if ($purchase->status === 'BATAL') {
                 throw new PosRuleException("Penerimaan {$purchase->purchase_number} sudah dibatalkan.");
             }
@@ -105,12 +108,12 @@ class PurchaseReturnService
 
             $payable = $purchase->payment_method === 'TEMPO' ? min($value, max(0.0, $purchase->remaining())) : 0.0;
             $refund = round($value - $payable, 2);
-            $account = $refundAccount ?? ($purchase->payment_method === 'TUNAI' ? '1-1000' : '1-1001');
+            $account = $refundAccount ?? ($purchase->payment_method === 'TUNAI' ? '1-101' : '1-102');
 
             $draft = (new JournalDraft())
-                ->debit('2-1000', $payable, "Pengurangan hutang {$purchase->supplier_name} ({$purchase->purchase_number})")
+                ->debit('2-101', $payable, "Pengurangan hutang {$purchase->supplier_name} ({$purchase->purchase_number})")
                 ->debit($account, $refund, "Pengembalian dana retur dari {$purchase->supplier_name}")
-                ->credit('1-2000', $value, "Barang diretur ke supplier ({$return->reference})");
+                ->credit('1-104', $value, "Barang diretur ke supplier ({$return->reference})");
             $journal = $draft->isEmpty()
                 ? null
                 : $draft->post($this->engine, 'PURCHASE_RETURN', $return->reference, "Retur pembelian {$return->reference} atas {$purchase->purchase_number}: {$reason}", $date);
@@ -135,6 +138,9 @@ class PurchaseReturnService
     {
         return DB::transaction(function () use ($purchaseId, $reason, $user) {
             $purchase = Purchase::lockForUpdate()->findOrFail($purchaseId);
+            if (str_starts_with((string) $purchase->purchase_number, \App\Services\Accounting\OpeningSubledgerService::PAYABLE_PREFIX.'-')) {
+                throw new PosRuleException("Dokumen {$purchase->purchase_number} adalah saldo awal utang, bukan penerimaan barang fisik. Batalkan melalui menu Saldo Awal Utang.");
+            }
             if ($purchase->status === 'BATAL') {
                 throw new PosRuleException("Penerimaan {$purchase->purchase_number} sudah dibatalkan.");
             }

@@ -20,8 +20,8 @@ use Tests\Concerns\OpensReturnCashSession;
 use Tests\TestCase;
 
 /**
- * Retur penjualan sebagian: refund mengikuti cara bayar nota (tunai dari laci 1-1000, QRIS/transfer dari bank 1-1001),
- * barang kembali ke batch asal dengan modal aslinya (Dr 1-2000 / Cr 5-1000).
+ * Retur penjualan sebagian: refund mengikuti cara bayar nota (tunai dari laci 1-101, QRIS/transfer dari bank 1-102),
+ * barang kembali ke batch asal dengan modal aslinya (Dr 1-104 / Cr 5-101).
  */
 class SalesReturnTest extends TestCase
 {
@@ -75,11 +75,11 @@ class SalesReturnTest extends TestCase
         $this->assertMatchesRegularExpression('/^RTJ-\d{6}-\d{4}$/', $first->json('data.sales_return.reference'));
 
         $j = $this->journalByAccount($first->json('data.sales_return.reference'), 'SALES_RETURN');
-        $this->assertEquals(900000, $j['4-9100']['debit']);
-        $this->assertEquals(900000, $j['1-1001']['credit']);
-        $this->assertArrayNotHasKey('1-1000', $j);
-        $this->assertEquals(600000, $j['1-2000']['debit']);
-        $this->assertEquals(600000, $j['5-1000']['credit']);
+        $this->assertEquals(900000, $j['4-902']['debit']);
+        $this->assertEquals(900000, $j['1-102']['credit']);
+        $this->assertArrayNotHasKey('1-101', $j);
+        $this->assertEquals(600000, $j['1-104']['debit']);
+        $this->assertEquals(600000, $j['5-101']['credit']);
         $this->assertContains('SALES_RETURN', array_column($first->json('data.sale.journals'), 'reference_type'));
 
         $this->assertSame(4, $product->fresh()->product_quantity);
@@ -129,8 +129,8 @@ class SalesReturnTest extends TestCase
             ->assertJsonPath('data.sales_return.cost_amount', 0);
 
         $j = $this->journalByAccount($res->json('data.sales_return.reference'), 'SALES_RETURN');
-        $this->assertEquals(150000, $j['4-9100']['debit']);
-        $this->assertArrayNotHasKey('1-2000', $j);
+        $this->assertEquals(150000, $j['4-902']['debit']);
+        $this->assertArrayNotHasKey('1-104', $j);
         $this->assertSame(9, $product->fresh()->product_quantity);
     }
 
@@ -246,7 +246,7 @@ class SalesReturnTest extends TestCase
     }
 
     /**
-     * Kunci diambil berurutan akun 1-1000 → shift → produk → nota → alokasi → batch, sama seperti checkout
+     * Kunci diambil berurutan akun 1-101 → shift → produk → nota → alokasi → batch, sama seperti checkout
      * (produk sebelum nota). Dua koneksi dalam satu proses test tidak bisa saling menunggu, jadi urutan dibuktikan
      * dari log query.
      */
@@ -301,8 +301,8 @@ class SalesReturnTest extends TestCase
             ->assertJsonPath('data.sales_return.refund_cash', 333333.33)
             ->assertJsonPath('data.sales_return.refund_bank', 566666.67);
         $j = $this->journalByAccount($first->json('data.sales_return.reference'), 'SALES_RETURN');
-        $this->assertEquals(333333.33, $j['1-1000']['credit']);
-        $this->assertEquals(566666.67, $j['1-1001']['credit']);
+        $this->assertEquals(333333.33, $j['1-101']['credit']);
+        $this->assertEquals(566666.67, $j['1-102']['credit']);
         $this->assertSame($session, SalesReturn::where('reference', $first->json('data.sales_return.reference'))->value('cash_session_id'));
 
         // Retur penuh: Σ bagian tiap akun = pembayaran ke akun itu, tepat sampai sen.

@@ -25,8 +25,8 @@ class PeriodClosingTest extends TestCase
 
     private function postJanuary(): void
     {
-        $this->postJournal('2020-01-10', '1-1000', '4-1000', 1000000);
-        $this->postJournal('2020-01-20', '6-1001', '1-1000', 200000);
+        $this->postJournal('2020-01-10', '1-101', '4-101', 1000000);
+        $this->postJournal('2020-01-20', '6-102', '1-101', 200000);
     }
 
     private function row(array $tb, string $code): array
@@ -49,8 +49,8 @@ class PeriodClosingTest extends TestCase
 
         $reports = app(FinancialReportService::class);
         $tb = $reports->trialBalance('2020-01-31');
-        $this->assertEquals(0, $this->row($tb, '4-1000')['credit']);
-        $this->assertEquals(0, $this->row($tb, '6-1001')['debit']);
+        $this->assertEquals(0, $this->row($tb, '4-101')['credit']);
+        $this->assertEquals(0, $this->row($tb, '6-102')['debit']);
         $this->assertEquals(800000, $reports->incomeStatement('2020-01-01', '2020-01-31')['net_income']);
         $this->assertTrue($reports->balanceSheet('2020-01-31')['is_balanced']);
     }
@@ -61,7 +61,7 @@ class PeriodClosingTest extends TestCase
         $this->postJson('/api/v1/accounting/periods/close', ['period' => '2020-01'])->assertCreated();
 
         $this->expectException(PosRuleException::class);
-        $this->postJournal('2020-01-15', '1-1000', '4-1000', 1000);
+        $this->postJournal('2020-01-15', '1-101', '4-101', 1000);
     }
 
     public function test_cannot_close_a_month_that_has_not_ended(): void
@@ -92,7 +92,7 @@ class PeriodClosingTest extends TestCase
         $reopen = JournalEntry::where('reference_type', 'PERIOD_REOPEN')->where('reversal_of_id', $closing->id)->firstOrFail();
         $this->assertSame('2020-01-31', $reopen->entry_date->toDateString());
 
-        $this->postJournal('2020-01-25', '1-1000', '4-1000', 5000);
+        $this->postJournal('2020-01-25', '1-101', '4-101', 5000);
         $this->getJson('/api/v1/accounting/periods')->assertOk()->assertJsonPath('data.lock_date', null);
     }
 
@@ -122,5 +122,55 @@ class PeriodClosingTest extends TestCase
         $this->actingAsRole('KASIR');
         $this->getJson('/api/v1/accounting/periods')->assertForbidden();
         $this->postJson('/api/v1/accounting/periods/close', ['period' => '2020-01'])->assertForbidden();
+    }
+
+    public function test_non_december_closing_keeps_prive_balance_intact(): void
+    {
+        $this->postJournal('2020-01-10', '1-101', '4-101', 1000000);
+        $this->postJournal('2020-01-15', '3-103', '1-101', 250000);
+
+        $this->postJson('/api/v1/accounting/periods/close', ['period' => '2020-01'])->assertCreated();
+
+        $tb = app(FinancialReportService::class)->trialBalance('2020-01-31');
+        $this->assertEquals(250000, $this->row($tb, '3-103')['debit']);
+    }
+
+    public function test_december_year_end_closing_closes_prive_to_retained_earnings_and_carries_forward_cleanly(): void
+    {
+        $this->postJournal('2020-12-05', '1-101', '4-101', 1500000);
+        $this->postJournal('2020-12-10', '6-102', '1-101', 300000);
+        $this->postJournal('2020-12-20', '3-103', '1-101', 400000);
+
+        $this->postJson('/api/v1/accounting/periods/close', ['period' => '2020-12', 'notes' => 'Tutup Tahun 2020'])
+            ->assertCreated()
+            ->assertJsonPath('data.period', '2020-12')
+            ->assertJsonPath('data.net_income', 1200000);
+
+        $reports = app(FinancialReportService::class);
+
+        // Per 31 Des 2020: pendapatan, beban, dan Prive (3-103) seluruhnya nol; Neraca tetap seimbang
+        $tbEnd = $reports->trialBalance('2020-12-31');
+        $this->assertEquals(0, $this->row($tbEnd, '4-101')['credit']);
+        $this->assertEquals(0, $this->row($tbEnd, '6-102')['debit']);
+        $this->assertEquals(0, $this->row($tbEnd, '3-103')['debit']);
+        $this->assertEquals(0, $this->row($tbEnd, '3-103')['credit']);
+        $this->assertTrue($reports->balanceSheet('2020-12-31')['is_balanced']);
+
+        // Perubahan Ekuitas Des 2020 tetap menampilkan Prive Rp 400.000 & Laba Rp 1.200.000 tanpa selisih
+        $eq = $reports->equityChanges('2020-12-01', '2020-12-31');
+        $this->assertEquals(400000, $eq['owner_drawings']);
+        $this->assertEquals(1200000, $eq['net_income']);
+        $this->assertEquals(0, $eq['difference']);
+
+        // Estafet ke 1 Jan 2021: saldo awal Prive = Rp 0, saldo awal Kas & Laba Ditahan terbawa otomatis
+        $tbNext = $reports->trialBalance('2021-01-31', '2021-01-01');
+        $this->assertEquals(0, $this->row($tbNext, '3-103')['opening_debit']);
+        $this->assertEquals(0, $this->row($tbNext, '3-103')['opening_credit']);
+        $this->assertTrue($tbNext['is_balanced']);
+
+        // Buka kembali Desember 2020: saldo Prive (3-103) pulih kembali ke Rp 400.000
+        $this->postJson('/api/v1/accounting/periods/2020-12/reopen', ['reason' => 'Koreksi akhir tahun'])->assertOk();
+        $tbReopened = $reports->trialBalance('2020-12-31');
+        $this->assertEquals(400000, $this->row($tbReopened, '3-103')['debit']);
     }
 }

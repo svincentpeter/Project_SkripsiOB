@@ -63,8 +63,8 @@ class DepreciationTest extends TestCase
             ->assertJsonPath('data.journals.0.entry_date', '2019-01-31');
 
         $lines = collect($res->json('data.journals.0.lines'));
-        $this->assertEquals(250000, $lines->where('account_code', '6-1011')->sum('debit'));
-        $this->assertEquals(250000, $lines->firstWhere('account_code', '1-3999')['credit']);
+        $this->assertEquals(250000, $lines->where('account_code', '6-111')->sum('debit'));
+        $this->assertEquals(250000, $lines->firstWhere('account_code', '1-202')['credit']);
     }
 
     public function test_second_run_of_the_same_month_posts_nothing(): void
@@ -222,7 +222,7 @@ class DepreciationTest extends TestCase
 
     /**
      * Snapshot REPEATABLE READ dibuat pada bacaan biasa pertama. Tutup buku harus sudah memegang kunci register
-     * (X 1-3999) sebelum bacaan biasa pertamanya, agar saldo yang ditutup memuat penyusutan yang commit selama menunggu.
+     * (X 1-202) sebelum bacaan biasa pertamanya, agar saldo yang ditutup memuat penyusutan yang commit selama menunggu.
      * Transaksi pembungkus tes sudah punya snapshot sejak setUp, jadi yang diuji adalah urutan kuerinya.
      */
     public function test_period_close_takes_the_register_lock_before_its_first_plain_read(): void
@@ -235,7 +235,7 @@ class DepreciationTest extends TestCase
 
         app(PeriodClosingService::class)->close('2019-01', null, $user);
 
-        $isRegisterLock = fn (QueryExecuted $q) => str_contains($q->sql, 'for update') && in_array('1-3999', $q->bindings, true);
+        $isRegisterLock = fn (QueryExecuted $q) => str_contains($q->sql, 'for update') && in_array('1-202', $q->bindings, true);
         $isPlainRead = fn (QueryExecuted $q) => str_starts_with(strtolower($q->sql), 'select')
             && ! str_contains($q->sql, 'for update') && ! str_contains($q->sql, 'lock in share mode');
         $lockAt = collect($queries)->search($isRegisterLock);

@@ -17,7 +17,7 @@ use Tests\Concerns\CreatesPosFixtures;
 use Tests\TestCase;
 
 /**
- * Shift kasir: satu laci = akun 1-1000; selisih kas dijurnal ke 6-1010 saat pemilik menyetujui.
+ * Shift kasir: satu laci = akun 1-101; selisih kas dijurnal ke 6-110 saat pemilik menyetujui.
  */
 class CashSessionTest extends TestCase
 {
@@ -29,7 +29,7 @@ class CashSessionTest extends TestCase
     {
         $gap = round(2000000 - CashSessionService::bookBalance(), 2);
         if ($gap > 0) {
-            (new JournalDraft())->debit('1-1000', $gap, 'uji')->credit('3-1000', $gap, 'uji')
+            (new JournalDraft())->debit('1-101', $gap, 'uji')->credit('3-101', $gap, 'uji')
                 ->post(app(AccountingEngine::class), 'TEST', 'CS-'.uniqid(), 'Uji saldo laci');
         }
     }
@@ -64,8 +64,8 @@ class CashSessionTest extends TestCase
 
     public function test_cash_accounts_and_permission_defaults_exist(): void
     {
-        $this->assertDatabaseHas('accounts', ['account_code' => '3-3000', 'account_name' => 'Prive Pemilik', 'account_type' => 'EQUITY', 'normal_balance' => 'DEBIT']);
-        $this->assertDatabaseHas('accounts', ['account_code' => '6-1010', 'account_name' => 'Selisih Kas Kasir (Lebih/Kurang)', 'account_type' => 'EXPENSE', 'normal_balance' => 'DEBIT']);
+        $this->assertDatabaseHas('accounts', ['account_code' => '3-103', 'account_name' => 'Prive Pemilik', 'account_type' => 'EQUITY', 'normal_balance' => 'DEBIT']);
+        $this->assertDatabaseHas('accounts', ['account_code' => '6-110', 'account_name' => 'Beban Selisih Kas', 'account_type' => 'EXPENSE', 'normal_balance' => 'DEBIT']);
 
         $kasir = $this->actingAsRole('KASIR');
         $this->assertTrue($kasir->hasPermission('cash_session'));
@@ -116,7 +116,7 @@ class CashSessionTest extends TestCase
 
     /**
      * Dua kasir yang membuka shift bersamaan: cek "masih ada shift" baru aman bila dijalankan di bawah kunci.
-     * Koneksi kedua memegang kunci baris akun 1-1000; open() harus menunggu kunci itu (di sini: timeout)
+     * Koneksi kedua memegang kunci baris akun 1-101; open() harus menunggu kunci itu (di sini: timeout)
      * sebelum memeriksa atau membuat shift, jadi tidak ada dua shift OPEN.
      */
     public function test_opening_a_shift_waits_for_the_drawer_lock(): void
@@ -215,8 +215,8 @@ class CashSessionTest extends TestCase
         $this->assertSame('CASH_SESSION_VARIANCE', $journal['reference_type']);
         $this->assertSame('SHIFT-'.$session['id'], $journal['reference_id']);
         $lines = collect($journal['lines'])->keyBy('account_code');
-        $this->assertEquals(25000, $lines['6-1010']['debit']);
-        $this->assertEquals(25000, $lines['1-1000']['credit']);
+        $this->assertEquals(25000, $lines['6-110']['debit']);
+        $this->assertEquals(25000, $lines['1-101']['credit']);
         $this->assertSame($journal['entry_number'], $res['session']['journal_entry_number']);
         $this->assertEqualsWithDelta($counted, CashSessionService::ledgerBalance(), 0.001);
 
@@ -232,8 +232,8 @@ class CashSessionTest extends TestCase
         $journal = $this->postJson("/api/v1/cash-sessions/{$session['id']}/approve")->assertOk()->json('data.journals.0');
 
         $lines = collect($journal['lines'])->keyBy('account_code');
-        $this->assertEquals(7000, $lines['1-1000']['debit']);
-        $this->assertEquals(7000, $lines['6-1010']['credit']);
+        $this->assertEquals(7000, $lines['1-101']['debit']);
+        $this->assertEquals(7000, $lines['6-110']['credit']);
         $this->assertEqualsWithDelta($counted, CashSessionService::ledgerBalance(), 0.001);
     }
 
@@ -264,7 +264,7 @@ class CashSessionTest extends TestCase
 
     /**
      * Invarian D7 lintas shift: A menunggu persetujuan, B dibuka (saldo buku termasuk selisih A), A disetujui
-     * selama B, lalu mutasi tunai di B. Setelah B disetujui, 1-1000 = kas fisik B dan semua jurnal seimbang.
+     * selama B, lalu mutasi tunai di B. Setelah B disetujui, 1-101 = kas fisik B dan semua jurnal seimbang.
      */
     public function test_ledger_equals_the_counted_cash_after_interleaved_shifts(): void
     {
@@ -280,7 +280,7 @@ class CashSessionTest extends TestCase
         $this->checkout(['items' => [$this->productLine($product)], 'payments' => [['method' => 'TUNAI', 'amount' => 1000000]]])->assertCreated();
         $this->expense(40000);
         $this->postJson('/api/v1/cash-movements', ['type' => 'DEPOSIT', 'amount' => 300000, 'date' => now()->toDateString(), 'description' => 'Setor'])->assertCreated();
-        $this->postJson('/api/v1/cash-movements', ['type' => 'DRAWING', 'account_code' => '1-1000', 'amount' => 50000, 'date' => now()->toDateString(), 'description' => 'Prive'])->assertCreated();
+        $this->postJson('/api/v1/cash-movements', ['type' => 'DRAWING', 'account_code' => '1-101', 'amount' => 50000, 'date' => now()->toDateString(), 'description' => 'Prive'])->assertCreated();
 
         $current = $this->getJson('/api/v1/cash-sessions/current')->json('data.session');
         $this->assertEquals($b['opening_float'] + 1000000 - 40000 - 300000 - 50000, $current['expected_cash']);

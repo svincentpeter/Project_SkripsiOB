@@ -18,7 +18,7 @@ use Tests\TestCase;
  * Urutan kunci baris stok terhadap transaksi lain (koneksi kedua "side"). Tanpa DatabaseTransactions: koneksi kedua
  * harus melihat baris yang sudah di-commit, dan test opname butuh read view yang dibuat setelah fixture ter-commit.
  * Transaksi koneksi utama di-rollback sendiri; baris yang di-commit lewat side dihapus di tearDown. Setiap commit side
- * menjaga Σ nilai FIFO − saldo 1-2000 tetap (modal 0, atau batch + jurnal dalam satu commit), jadi test lain yang
+ * menjaga Σ nilai FIFO − saldo 1-104 tetap (modal 0, atau batch + jurnal dalam satu commit), jadi test lain yang
  * berjalan bersamaan di DB test yang sama tidak melihat selisih.
  */
 class StockLockOrderTest extends TestCase
@@ -119,13 +119,13 @@ class StockLockOrderTest extends TestCase
 
     /**
      * Opname mengunci produk lebih dulu lalu membaca nilai "sebelum" secara terkini. Penjualan yang commit setelah
-     * read view transaksi opname terbentuk tidak boleh dijurnal lagi ke 5-2000.
+     * read view transaksi opname terbentuk tidak boleh dijurnal lagi ke 5-102.
      */
     public function test_opname_does_not_journal_a_sale_committed_after_its_snapshot_again(): void
     {
         $product = $this->onSide(function () {
             $product = $this->sideProduct([[2, 100000, '2026-07-01'], [2, 120000, '2026-08-01']]);
-            $this->sideJournal('1-2000', '3-1000', 440000);
+            $this->sideJournal('1-104', '3-101', 440000);
 
             return $product;
         });
@@ -137,7 +137,7 @@ class StockLockOrderTest extends TestCase
         $this->onSide(function () use ($product) {
             ProductBatch::where('product_id', $product->id)->orderBy('purchase_date')->first()->decrement('remaining_qty');
             Product::whereKey($product->id)->decrement('product_quantity');
-            $this->sideJournal('5-1000', '1-2000', 100000);
+            $this->sideJournal('5-101', '1-104', 100000);
         });
 
         // Fisik 2: satu unit hilang lagi (lapisan 100rb yang tersisa), selisih nilai opname tepat 100rb.
@@ -145,8 +145,8 @@ class StockLockOrderTest extends TestCase
 
         $this->assertSame(-1, $out['adjustments'][0]['difference']);
         $journal = $this->journalByAccount($out['reference'], 'STOCK_OPNAME');
-        $this->assertEquals(100000, $journal['5-2000']['debit']);
-        $this->assertEquals(100000, $journal['1-2000']['credit']);
+        $this->assertEquals(100000, $journal['5-102']['debit']);
+        $this->assertEquals(100000, $journal['1-104']['credit']);
     }
 
     /**

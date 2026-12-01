@@ -23,12 +23,12 @@ use Illuminate\Support\Facades\DB;
 /**
  * Retur penjualan sebagian. Uang dikembalikan mengikuti cara bayar nota: bagian tunai dari laci (shift kasir harus
  * OPEN), bagian QRIS/transfer dari Bank BCA. Barang kembali ke batch FIFO yang dulu dipakai, dengan modal alokasinya.
- * Jurnal SALES_RETURN: Dr 4-9100 / Cr 1-1000 dan/atau 1-1001 sebesar refund, Dr 1-2000 / Cr 5-1000 sebesar HPP yang dibalik.
+ * Jurnal SALES_RETURN: Dr 4-902 / Cr 1-101 dan/atau 1-102 sebesar refund, Dr 1-104 / Cr 5-101 sebesar HPP yang dibalik.
  * Selain OWNER hanya boleh meretur nota berumur paling lama MAX_AGE_DAYS hari.
  */
 class SalesReturnService
 {
-    public const SALES_RETURN = '4-9100';
+    public const SALES_RETURN = '4-902';
 
     public const MAX_AGE_DAYS = 30;
 
@@ -43,7 +43,7 @@ class SalesReturnService
     public function create(int $saleId, array $items, string $reason, User $user): array
     {
         return DB::transaction(function () use ($saleId, $items, $reason, $user) {
-            // Urutan kunci: akun 1-1000 → shift (SP2) → produk → nota → alokasi → nomor RTJ → batch. Produk sebelum
+            // Urutan kunci: akun 1-101 → shift (SP2) → produk → nota → alokasi → nomor RTJ → batch. Produk sebelum
             // nota, sama seperti checkout (produk → nota terbaru lewat nomor dokumen → sale_details).
             // Pembayaran nota tidak berubah setelah checkout: dibaca biasa untuk tahu apakah ada bagian tunai (perlu shift).
             $paidCents = self::paidCentsByAccount($saleId);

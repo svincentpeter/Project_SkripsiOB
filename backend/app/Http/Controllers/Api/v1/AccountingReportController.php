@@ -22,18 +22,20 @@ class AccountingReportController extends Controller
     {
         $data = $request->validate([
             'start_date' => 'nullable|date_format:Y-m-d',
-            'end_date' => 'nullable|date_format:Y-m-d',
+            'end_date' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('start_date'), 'after_or_equal:start_date')],
             'types' => 'nullable|string|max:300',
             'search' => 'nullable|string|max:100',
             'account_code' => 'nullable|string|exists:accounts,account_code',
             'per_page' => 'nullable|integer|min:1|max:100',
         ]);
 
+        $parsedTypes = array_values(array_filter(array_map('trim', explode(',', (string) ($data['types'] ?? '')))));
+
         $query = JournalEntry::query()
             ->where('status', 'POSTED')
             ->when($data['start_date'] ?? null, fn ($q, $d) => $q->where('entry_date', '>=', $d))
             ->when($data['end_date'] ?? null, fn ($q, $d) => $q->where('entry_date', '<=', $d))
-            ->when($data['types'] ?? null, fn ($q, $types) => $q->whereIn('reference_type', explode(',', $types)))
+            ->when($parsedTypes !== [], fn ($q) => $q->whereIn('reference_type', $parsedTypes))
             ->when($data['account_code'] ?? null, fn ($q, $code) => $q->whereHas('items.account', fn ($a) => $a->where('account_code', $code)))
             ->when($data['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w
                 ->where('entry_number', 'like', "%{$s}%")
@@ -153,6 +155,7 @@ class AccountingReportController extends Controller
     public function accountsPayable(): JsonResponse
     {
         $rows = Purchase::where('payment_method', 'TEMPO')
+            ->where('status', '!=', 'BATAL')
             ->selectRaw('supplier_id, supplier_name, SUM(total_amount - returned_amount) as purchased, SUM(paid_amount) as paid')
             ->groupBy('supplier_id', 'supplier_name')
             ->get();
@@ -194,9 +197,9 @@ class AccountingReportController extends Controller
     {
         $validated = $request->validated();
         $account = match ($validated['payment_method']) {
-            'KAS_LACI', 'TUNAI' => '1-1000',
-            'MODAL_OWNER' => '3-1000',
-            default => '1-1001',
+            'KAS_LACI', 'TUNAI' => '1-101',
+            'MODAL_OWNER' => '3-101',
+            default => '1-102',
         };
 
         $journals = $payables->paySupplier(

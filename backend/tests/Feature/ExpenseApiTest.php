@@ -42,7 +42,7 @@ class ExpenseApiTest extends TestCase
         $this->getJson('/api/v1/expense-categories')
             ->assertOk()
             ->assertJsonCount(8, 'data')
-            ->assertJsonFragment(['code' => 'LISTRIK', 'name' => 'Listrik & Air (PLN/PDAM)', 'account_code' => '6-1001']);
+            ->assertJsonFragment(['code' => 'LISTRIK', 'name' => 'Listrik & Air (PLN/PDAM)', 'account_code' => '6-102']);
     }
 
     public function test_cash_expense_posts_bkk_and_journal_in_the_expense_month(): void
@@ -52,11 +52,11 @@ class ExpenseApiTest extends TestCase
         $reference = $res->json('data.expense.reference');
         $this->assertStringStartsWith('BKK-202506-', $reference);
         $res->assertJsonPath('data.expense.approved_by', 'Test OWNER')
-            ->assertJsonPath('data.expense.category.account_code', '6-1001')
+            ->assertJsonPath('data.expense.category.account_code', '6-102')
             ->assertJsonPath('data.journals.0.entry_date', '2025-06-10');
 
         $entry = JournalEntry::where('reference_type', 'EXPENSE')->where('reference_id', $reference)->firstOrFail();
-        $this->assertEquals(['6-1001' => [350000, 0], '1-1000' => [0, 350000]], $this->lines($entry));
+        $this->assertEquals(['6-102' => [350000, 0], '1-101' => [0, 350000]], $this->lines($entry));
     }
 
     public function test_bank_expense_credits_the_bank_account(): void
@@ -64,7 +64,7 @@ class ExpenseApiTest extends TestCase
         $res = $this->postJson('/api/v1/expenses', $this->payload(['payment_method' => 'TRANSFER_BCA', 'bank_name' => 'BCA']))->assertCreated();
 
         $entry = JournalEntry::where('reference_id', $res->json('data.expense.reference'))->firstOrFail();
-        $this->assertArrayHasKey('1-1001', $this->lines($entry));
+        $this->assertArrayHasKey('1-102', $this->lines($entry));
     }
 
     public function test_attachment_is_stored_under_the_bkk_number(): void
@@ -117,7 +117,7 @@ class ExpenseApiTest extends TestCase
             ->assertJsonPath('data.journals.0.reversal_of', $original->entry_number);
 
         $reversal = JournalEntry::where('reference_type', 'VOID_EXPENSE')->where('reversal_of_id', $original->id)->firstOrFail();
-        $this->assertEquals(['1-1000' => [350000, 0], '6-1001' => [0, 350000]], $this->lines($reversal));
+        $this->assertEquals(['1-101' => [350000, 0], '6-102' => [0, 350000]], $this->lines($reversal));
 
         $this->postJson("/api/v1/expenses/{$id}/void", ['reason' => 'lagi'])
             ->assertStatus(422)

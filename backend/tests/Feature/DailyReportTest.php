@@ -70,7 +70,7 @@ class DailyReportTest extends TestCase
         foreach ($payments as [$method, $amount]) {
             SalePayment::create([
                 'sale_id' => $sale->id, 'method' => $method,
-                'account_code' => $method === 'TUNAI' ? '1-1000' : '1-1001',
+                'account_code' => $method === 'TUNAI' ? '1-101' : '1-102',
                 'amount' => $amount, 'net_received' => $amount,
             ]);
         }
@@ -81,16 +81,16 @@ class DailyReportTest extends TestCase
     public function test_recap_rows_follow_the_income_statement_and_the_cash_change(): void
     {
         // 10 Feb: nota split tunai + QRIS (MDR 2rb), diskon 10rb, HPP FIFO 250rb.
-        $this->postJournal('2020-02-10', [['1-1000', 300000, 0], ['1-1001', 198000, 0], ['6-1009', 2000, 0], ['4-9000', 10000, 0], ['4-1000', 0, 460000], ['4-1001', 0, 50000]], 'POS_SALE');
-        $this->postJournal('2020-02-10', [['5-1000', 250000, 0], ['1-2000', 0, 250000]], 'POS_SALE');
+        $this->postJournal('2020-02-10', [['1-101', 300000, 0], ['1-102', 198000, 0], ['6-109', 2000, 0], ['4-901', 10000, 0], ['4-101', 0, 460000], ['4-102', 0, 50000]], 'POS_SALE');
+        $this->postJournal('2020-02-10', [['5-101', 250000, 0], ['1-104', 0, 250000]], 'POS_SALE');
         // 11 Feb: biaya tunai; retur penjualan (refund tunai dari laci, barang kembali ke stok FIFO).
-        $this->postJournal('2020-02-11', [['6-1001', 20000, 0], ['1-1000', 0, 20000]], 'EXPENSE');
-        $this->postJournal('2020-02-11', [['4-9100', 100000, 0], ['1-1000', 0, 100000]], 'SALES_RETURN');
-        $this->postJournal('2020-02-11', [['1-2000', 60000, 0], ['5-1000', 0, 60000]], 'SALES_RETURN');
+        $this->postJournal('2020-02-11', [['6-102', 20000, 0], ['1-101', 0, 20000]], 'EXPENSE');
+        $this->postJournal('2020-02-11', [['4-902', 100000, 0], ['1-101', 0, 100000]], 'SALES_RETURN');
+        $this->postJournal('2020-02-11', [['1-104', 60000, 0], ['5-101', 0, 60000]], 'SALES_RETURN');
         // 12 Feb: setor kas laci ke bank.
-        $this->postJournal('2020-02-12', [['1-1001', 50000, 0], ['1-1000', 0, 50000]], 'CASH_DEPOSIT');
+        $this->postJournal('2020-02-12', [['1-102', 50000, 0], ['1-101', 0, 50000]], 'CASH_DEPOSIT');
         // 12 Feb: bunga bank, pendapatan lain-lain (bukan pendapatan usaha).
-        $this->postJournal('2020-02-12', [['1-1001', 3000, 0], ['4-3000', 0, 3000]], 'BANK_RECON_ADJUSTMENT');
+        $this->postJournal('2020-02-12', [['1-102', 3000, 0], ['4-201', 0, 3000]], 'BANK_RECON_ADJUSTMENT');
 
         $recap = app(DailyReportService::class)->recap('2020-02-10', '2020-02-12');
 
@@ -132,7 +132,7 @@ class DailyReportTest extends TestCase
         $this->assertEqualsWithDelta($income['other_income']['total'], $recap['totals']['other_income'], 0.001);
         $this->assertEqualsWithDelta($income['net_income'], $recap['totals']['net_income'], 0.001);
 
-        // Mutasi kas = perubahan saldo 1-1000 + 1-1001.
+        // Mutasi kas = perubahan saldo 1-101 + 1-102.
         $change = array_sum(CashFlowReport::cashBalances('2020-02-12')) - array_sum(CashFlowReport::cashBalances('2020-02-09'));
         $this->assertEqualsWithDelta($change, $recap['totals']['net_cash'], 0.001);
     }
@@ -140,8 +140,8 @@ class DailyReportTest extends TestCase
     public function test_recap_cash_columns_exclude_a_same_day_account_opening(): void
     {
         // Saldo awal akun bukan arus kas: tidak masuk Kas Masuk/Kas Bersih rekap (dilipat ke saldo awal Kas Harian).
-        $this->postJournal('2020-02-20', [['1-1000', 500000, 0], ['3-1000', 0, 500000]], 'ACCOUNT_OPENING');
-        $this->postJournal('2020-02-20', [['1-1000', 100000, 0], ['4-1000', 0, 100000]], 'POS_SALE');
+        $this->postJournal('2020-02-20', [['1-101', 500000, 0], ['3-101', 0, 500000]], 'ACCOUNT_OPENING');
+        $this->postJournal('2020-02-20', [['1-101', 100000, 0], ['4-101', 0, 100000]], 'POS_SALE');
 
         $row = app(DailyReportService::class)->recap('2020-02-20', '2020-02-20')['rows'][0];
 
@@ -176,8 +176,8 @@ class DailyReportTest extends TestCase
 
     public function test_void_on_a_later_day_reverses_money_on_the_void_date(): void
     {
-        $this->postJournal('2020-03-20', [['1-1000', 100000, 0], ['4-1000', 0, 100000]], 'POS_SALE');
-        $this->postJournal('2020-03-21', [['4-1000', 100000, 0], ['1-1000', 0, 100000]], 'POS_SALE_VOID');
+        $this->postJournal('2020-03-20', [['1-101', 100000, 0], ['4-101', 0, 100000]], 'POS_SALE');
+        $this->postJournal('2020-03-21', [['4-101', 100000, 0], ['1-101', 0, 100000]], 'POS_SALE_VOID');
 
         $recap = app(DailyReportService::class)->recap('2020-03-20', '2020-03-21');
 
@@ -234,10 +234,10 @@ class DailyReportTest extends TestCase
     public function test_daily_cash_accounts_reconcile_and_movements_are_grouped_by_type(): void
     {
         $date = '2020-04-07';
-        $this->postJournal($date, [['1-1000', 500000, 0], ['3-1000', 0, 500000]], 'ACCOUNT_OPENING');
-        $this->postJournal($date, [['1-1000', 100000, 0], ['4-1000', 0, 100000]], 'POS_SALE');
-        $this->postJournal($date, [['6-1003', 30000, 0], ['1-1000', 0, 30000]], 'EXPENSE');
-        $this->postJournal($date, [['1-1001', 40000, 0], ['1-1000', 0, 40000]], 'CASH_DEPOSIT');
+        $this->postJournal($date, [['1-101', 500000, 0], ['3-101', 0, 500000]], 'ACCOUNT_OPENING');
+        $this->postJournal($date, [['1-101', 100000, 0], ['4-101', 0, 100000]], 'POS_SALE');
+        $this->postJournal($date, [['6-103', 30000, 0], ['1-101', 0, 30000]], 'EXPENSE');
+        $this->postJournal($date, [['1-102', 40000, 0], ['1-101', 0, 40000]], 'CASH_DEPOSIT');
         $before = CashFlowReport::cashBalances('2020-04-06');
 
         $report = app(DailyReportService::class)->dailyCash($date);
@@ -245,10 +245,10 @@ class DailyReportTest extends TestCase
         $this->assertSame('all', $report['scope']);
         $accounts = collect($report['cash_accounts'])->keyBy('code');
         // Saldo awal akun bertanggal hari itu masuk ke saldo awal, bukan ke kas masuk.
-        $this->assertEqualsWithDelta($before['1-1000'] + 500000, $accounts['1-1000']['opening'], 0.001);
-        $this->assertEquals(100000, $accounts['1-1000']['cash_in']);
-        $this->assertEquals(70000, $accounts['1-1000']['cash_out']);
-        $this->assertEquals(40000, $accounts['1-1001']['cash_in']);
+        $this->assertEqualsWithDelta($before['1-101'] + 500000, $accounts['1-101']['opening'], 0.001);
+        $this->assertEquals(100000, $accounts['1-101']['cash_in']);
+        $this->assertEquals(70000, $accounts['1-101']['cash_out']);
+        $this->assertEquals(40000, $accounts['1-102']['cash_in']);
         foreach ($report['cash_accounts'] as $account) {
             $this->assertEqualsWithDelta($account['opening'] + $account['cash_in'] - $account['cash_out'], $account['closing'], 0.001);
         }
@@ -318,7 +318,7 @@ class DailyReportTest extends TestCase
             'from_entry_id' => (int) JournalEntry::max('id'), 'expected_cash' => null, 'counted_cash' => null,
             'variance' => null, 'variance_reason' => null, 'status' => 'OPEN',
         ]);
-        $this->postJournal($date, [['1-1000', 100000, 0], ['4-1000', 0, 100000]], 'POS_SALE');
+        $this->postJournal($date, [['1-101', 100000, 0], ['4-101', 0, 100000]], 'POS_SALE');
 
         $session = collect(app(DailyReportService::class)->dailyCash($date)['cash_sessions'])->firstWhere('id', $id);
 

@@ -56,13 +56,13 @@ class PurchaseReturnTest extends TestCase
         $product = $this->emptyProduct();
         $this->alignInventoryLedger();
         $id = $this->receive($product, ['supplier_id' => $this->supplier()->id, 'payment_method' => 'TEMPO'])->json('data.purchase.id');
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1500000, 'account_code' => '1-1001'])->assertCreated();
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1500000, 'account_code' => '1-102'])->assertCreated();
         $this->sellOne($product);
 
         $this->postJson("/api/v1/purchases/{$id}/returns", ['quantity' => 4, 'reason' => 'Ban cacat produksi'])
             ->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Hanya 3 unit'));
 
-        $res = $this->postJson("/api/v1/purchases/{$id}/returns", ['quantity' => 3, 'reason' => 'Ban cacat produksi', 'refund_account_code' => '1-1001'])
+        $res = $this->postJson("/api/v1/purchases/{$id}/returns", ['quantity' => 3, 'reason' => 'Ban cacat produksi', 'refund_account_code' => '1-102'])
             ->assertCreated()
             ->assertJsonPath('data.purchase.returned_amount', 1500000)
             ->assertJsonPath('data.purchase.paid_amount', 500000)
@@ -75,9 +75,9 @@ class PurchaseReturnTest extends TestCase
         $this->assertMatchesRegularExpression('/^RTB-\d{6}-\d{4}$/', $res->json('data.purchase_return.reference'));
 
         $j = $this->journalByAccount($res->json('data.purchase_return.reference'), 'PURCHASE_RETURN');
-        $this->assertEquals(500000, $j['2-1000']['debit']);
-        $this->assertEquals(1000000, $j['1-1001']['debit']);
-        $this->assertEquals(1500000, $j['1-2000']['credit']);
+        $this->assertEquals(500000, $j['2-101']['debit']);
+        $this->assertEquals(1000000, $j['1-102']['debit']);
+        $this->assertEquals(1500000, $j['1-104']['credit']);
         $this->assertSame(0, $product->fresh()->product_quantity);
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
@@ -95,8 +95,8 @@ class PurchaseReturnTest extends TestCase
         $first = $this->postJson("/api/v1/purchases/{$id}/returns", ['quantity' => 1, 'reason' => 'Salah ukuran'])
             ->assertCreated()
             ->assertJsonPath('data.purchase_return.total_amount', 33333.34)
-            ->assertJsonPath('data.purchase_return.refund_account_code', '1-1000');
-        $this->assertEquals(33333.34, $this->journalByAccount($first->json('data.purchase_return.reference'), 'PURCHASE_RETURN')['1-1000']['debit']);
+            ->assertJsonPath('data.purchase_return.refund_account_code', '1-101');
+        $this->assertEquals(33333.34, $this->journalByAccount($first->json('data.purchase_return.reference'), 'PURCHASE_RETURN')['1-101']['debit']);
 
         $this->postJson("/api/v1/purchases/{$id}/returns", ['quantity' => 2, 'reason' => 'Salah ukuran'])
             ->assertCreated()
@@ -126,14 +126,14 @@ class PurchaseReturnTest extends TestCase
             ->assertJsonPath('data.journal.reversal_of', $gr->json('data.purchase.journal_entry_number'));
 
         $j = $this->journalByAccount($res->json('data.purchase_return.reference'), 'GOODS_RECEIPT_CANCEL');
-        $this->assertEquals(2000000, $j['2-1000']['debit']);
-        $this->assertEquals(2000000, $j['1-2000']['credit']);
+        $this->assertEquals(2000000, $j['2-101']['debit']);
+        $this->assertEquals(2000000, $j['1-104']['credit']);
         $this->assertSame(0, $product->fresh()->product_quantity);
         $this->assertSame(0, (int) ProductBatch::where('purchase_id', $id)->sum('remaining_qty'));
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
 
         $this->postJson("/api/v1/purchases/{$id}/cancel", ['reason' => 'Salah input faktur'])->assertStatus(422);
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1000, 'account_code' => '1-1001'])->assertStatus(422);
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1000, 'account_code' => '1-102'])->assertStatus(422);
         $this->postJson("/api/v1/purchases/{$id}/returns", ['quantity' => 1, 'reason' => 'Salah input faktur'])->assertStatus(422);
     }
 

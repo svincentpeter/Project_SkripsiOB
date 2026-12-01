@@ -53,14 +53,14 @@ class RemovedPosFeaturesTest extends TestCase
 
     public function test_dp_and_surcharge_accounts_are_inactive_while_ar_and_mdr_are_active(): void
     {
-        $active = Account::whereIn('account_code', ['1-1002', '2-1004', '4-2000', '6-1009'])
+        $active = Account::whereIn('account_code', ['1-103', '2-103', '4-103', '6-109'])
             ->pluck('is_active', 'account_code');
 
-        // 1-1002 aktif untuk Saldo Awal Piutang & Buku Pembantu Piutang (revisi SAK EMKM); POS BON tetap ditolak.
-        $this->assertTrue((bool) $active['1-1002']);
-        $this->assertFalse((bool) $active['2-1004']);
-        $this->assertFalse((bool) $active['4-2000']);
-        $this->assertTrue((bool) $active['6-1009']);
+        // 1-103 aktif untuk Saldo Awal Piutang & Buku Pembantu Piutang (revisi SAK EMKM); POS BON tetap ditolak.
+        $this->assertTrue((bool) $active['1-103']);
+        $this->assertFalse((bool) $active['2-103']);
+        $this->assertFalse((bool) $active['4-103']);
+        $this->assertTrue((bool) $active['6-109']);
     }
 
     public function test_historic_journal_on_an_inactive_account_still_shows_in_reports(): void
@@ -69,12 +69,12 @@ class RemovedPosFeaturesTest extends TestCase
         $before = $reports->incomeStatement('2019-09-01', '2019-09-30');
 
         (new JournalDraft())
-            ->debit('1-1001', 7000, 'uji surcharge historis')
-            ->credit('4-2000', 7000, 'uji surcharge historis')
+            ->debit('1-102', 7000, 'uji surcharge historis')
+            ->credit('4-103', 7000, 'uji surcharge historis')
             ->post(app(AccountingEngine::class), 'TEST', 'RM-'.uniqid(), 'Surcharge EDC historis', '2019-09-10');
 
         $after = $reports->incomeStatement('2019-09-01', '2019-09-30');
-        $this->assertEquals(7000, $this->revenueLine($after, '4-2000') - $this->revenueLine($before, '4-2000'));
+        $this->assertEquals(7000, $this->revenueLine($after, '4-103') - $this->revenueLine($before, '4-103'));
         $this->assertTrue($reports->trialBalance('2019-09-30')['is_balanced']);
         $this->assertTrue($reports->balanceSheet('2019-09-30')['is_balanced']);
     }
@@ -101,7 +101,7 @@ class RemovedPosFeaturesTest extends TestCase
         // Riwayat sebelum 2026-09-30: nota BON yang sudah menerima pelunasan, dan nota yang memakai DP booking.
         $bon = $sale();
         DB::table('receivable_payments')->insert([
-            'sale_id' => $bon, 'payment_date' => now()->toDateString(), 'amount' => 400000, 'account_code' => '1-1000',
+            'sale_id' => $bon, 'payment_date' => now()->toDateString(), 'amount' => 400000, 'account_code' => '1-101',
             'operator_name' => 'Uji', 'created_at' => now(), 'updated_at' => now(),
         ]);
         $this->postJson("/api/v1/pos/transactions/{$bon}/void", ['reason' => 'Salah input'])

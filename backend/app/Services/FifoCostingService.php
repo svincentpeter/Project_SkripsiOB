@@ -45,7 +45,7 @@ class FifoCostingService
 
             $totalAvailable = (int) $batches->sum('remaining_qty');
             if ($totalAvailable < $quantityToDeduct) {
-                // Tanpa lapisan biaya, HPP tidak terukur FIFO dan 1-2000 akan menyimpang dari nilai batch.
+                // Tanpa lapisan biaya, HPP tidak terukur FIFO dan 1-104 akan menyimpang dari nilai batch.
                 throw new PosRuleException(
                     "Stok {$product->product_name} hanya punya {$totalAvailable} unit berlapis biaya FIFO (diminta {$quantityToDeduct}). "
                     .'Lakukan stock opname untuk menyelaraskan stok.'

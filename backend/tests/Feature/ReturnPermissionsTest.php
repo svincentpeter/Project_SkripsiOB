@@ -6,7 +6,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
 /**
- * Retur penjualan (kasir) dan retur pembelian (gudang): akun kontra pendapatan 4-9100 dan izin default.
+ * Retur penjualan (kasir) dan retur pembelian (gudang): akun kontra pendapatan 4-902 dan izin default.
  */
 class ReturnPermissionsTest extends TestCase
 {
@@ -15,7 +15,7 @@ class ReturnPermissionsTest extends TestCase
     public function test_sales_return_account_is_an_active_contra_revenue(): void
     {
         $this->assertDatabaseHas('accounts', [
-            'account_code' => '4-9100',
+            'account_code' => '4-902',
             'account_name' => 'Retur Penjualan',
             'account_type' => 'REVENUE',
             'normal_balance' => 'DEBIT',

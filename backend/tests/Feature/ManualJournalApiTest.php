@@ -17,8 +17,8 @@ class ManualJournalApiTest extends TestCase
             'date' => $date,
             'description' => 'Koreksi biaya perawatan mesin',
             'items' => $items ?? [
-                ['account_code' => '6-1006', 'debit' => 150000, 'credit' => 0, 'note' => 'Servis kompresor'],
-                ['account_code' => '1-1001', 'debit' => 0, 'credit' => 150000],
+                ['account_code' => '6-106', 'debit' => 150000, 'credit' => 0, 'note' => 'Servis kompresor'],
+                ['account_code' => '1-102', 'debit' => 0, 'credit' => 150000],
             ],
         ];
     }
@@ -39,24 +39,24 @@ class ManualJournalApiTest extends TestCase
     public function test_control_accounts_are_rejected(): void
     {
         $this->postJson('/api/v1/accounting/journals/manual', $this->payload([
-            ['account_code' => '1-2000', 'debit' => 100000, 'credit' => 0],
-            ['account_code' => '3-1000', 'debit' => 0, 'credit' => 100000],
+            ['account_code' => '1-104', 'debit' => 100000, 'credit' => 0],
+            ['account_code' => '3-101', 'debit' => 0, 'credit' => 100000],
         ]))->assertStatus(422)->assertJsonValidationErrors('items.0.account_code');
     }
 
     public function test_each_line_needs_exactly_one_side(): void
     {
         $this->postJson('/api/v1/accounting/journals/manual', $this->payload([
-            ['account_code' => '6-1006', 'debit' => 100, 'credit' => 100],
-            ['account_code' => '1-1001', 'debit' => 0, 'credit' => 0],
+            ['account_code' => '6-106', 'debit' => 100, 'credit' => 100],
+            ['account_code' => '1-102', 'debit' => 0, 'credit' => 0],
         ]))->assertStatus(422)->assertJsonValidationErrors(['items.0', 'items.1']);
     }
 
     public function test_unbalanced_journal_is_a_422(): void
     {
         $this->postJson('/api/v1/accounting/journals/manual', $this->payload([
-            ['account_code' => '6-1006', 'debit' => 150000, 'credit' => 0],
-            ['account_code' => '1-1001', 'debit' => 0, 'credit' => 140000],
+            ['account_code' => '6-106', 'debit' => 150000, 'credit' => 0],
+            ['account_code' => '1-102', 'debit' => 0, 'credit' => 140000],
         ]))->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'tidak seimbang'));
     }
 

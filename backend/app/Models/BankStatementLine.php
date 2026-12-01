@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * Satu mutasi rekening koran Bank BCA. amount positif = uang masuk ke bank, negatif = keluar.
- * journal_item_id terisi bila sudah dicocokkan dengan baris jurnal akun 1-1001.
+ * journal_item_id terisi bila sudah dicocokkan dengan baris jurnal akun 1-102.
  * Mutasi yang dicocokkan ke beberapa baris jurnal ditandai is_split dan diwakili baris anaknya (parent_id),
  * masing-masing cocok 1:1; baris induk tidak ikut laporan maupun pencocokan.
  */

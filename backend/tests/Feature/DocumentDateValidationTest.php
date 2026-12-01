@@ -42,18 +42,18 @@ class DocumentDateValidationTest extends TestCase
         ]);
         $id = $this->tempoReceipt($supplier);
 
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 100000, 'account_code' => '1-1001', 'payment_date' => '2026-09-19'])
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 100000, 'account_code' => '1-102', 'payment_date' => '2026-09-19'])
             ->assertStatus(422)
             ->assertJsonPath('message', fn ($m) => str_contains($m, 'sebelum tanggal faktur'));
 
         $tomorrow = now()->addDay()->toDateString();
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 100000, 'account_code' => '1-1001', 'payment_date' => $tomorrow])
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 100000, 'account_code' => '1-102', 'payment_date' => $tomorrow])
             ->assertStatus(422)->assertJsonValidationErrors('payment_date');
         $this->postJson('/api/v1/accounting/accounts-payable/pay', [
             'supplier_id' => $supplier->id, 'amount' => 100000, 'payment_method' => 'BANK_BCA', 'payment_date' => $tomorrow,
         ])->assertStatus(422)->assertJsonValidationErrors('payment_date');
 
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 100000, 'account_code' => '1-1001', 'payment_date' => '2026-09-20'])
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 100000, 'account_code' => '1-102', 'payment_date' => '2026-09-20'])
             ->assertCreated();
     }
 

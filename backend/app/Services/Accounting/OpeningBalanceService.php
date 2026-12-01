@@ -4,9 +4,11 @@ namespace App\Services\Accounting;
 
 use App\Exceptions\PosRuleException;
 use App\Models\Account;
+use App\Models\FixedAsset;
 use App\Models\JournalEntry;
 use App\Models\OpeningReceivable;
 use App\Models\Purchase;
+use App\Models\User;
 use App\Services\AccountingEngine;
 use App\Services\DocumentNumber;
 use App\Services\Inventory\InventoryValueJournal;
@@ -17,36 +19,46 @@ use Illuminate\Support\Facades\DB;
 /**
  * Saldo awal akun neraca (SAK EMKM) yang tersinkronisasi dinamis dengan Chart of Accounts (COA).
  *
- * - Akun buku pembantu (1-2000 Persediaan FIFO, 1-1002 Piutang Dagang, 2-1000 Hutang Dagang) dicatat
- *   melalui sub-ledger masing-masing (OpeningSubledgerService) agar Buku Pembantu === Buku Besar.
- * - Akun neraca aktif lainnya (Kas, Bank, Dibayar di Muka, Aset Tetap, Akumulasi, Akrual, Laba Ditahan,
- *   serta akun neraca kustom yang ditambahkan di COA) dapat diisi di sini; selisih penyeimbangnya
- *   otomatis menjadi Modal Disetor Pemilik (3-1000) sehingga persamaan Aset = Liabilitas + Ekuitas selalu seimbang.
+ * - Akun buku pembantu (1-104 Persediaan FIFO, 1-103 Piutang Dagang, 2-101 Hutang Dagang,
+ *   1-201 & 1-202 Register Aset Tetap) dicatat melalui sub-ledger masing-masing agar
+ *   Buku Pembantu === Buku Besar.
+ * - Akun Prive (3-103) dikeluarkan dari saldo awal karena merupakan penarikan periode berjalan.
+ * - Akun neraca aktif lainnya dapat diisi di sini pada tanggal cut-over; Modal Disetor (3-101)
+ *   dapat dihitung otomatis sebagai penyeimbang atau diisi manual dengan validasi Debit = Kredit.
  */
 class OpeningBalanceService
 {
     public const REFERENCE_TYPE = 'ACCOUNT_OPENING';
 
-    /** Semua reference_type jurnal saldo awal (akun neraca, persediaan, piutang, utang). */
+    public const REVERSAL_TYPE = 'OPENING_REVERSAL';
+
+    /** Semua reference_type jurnal saldo awal (termasuk pembaliknya agar tetap bersih di kolom Saldo Awal). */
     public const OPENING_TYPES = [
+        'SALDO_AWAL',
         'ACCOUNT_OPENING',
         'OPENING_BALANCE',
         'RECEIVABLE_OPENING',
         'PAYABLE_OPENING',
+        'OPENING_REVERSAL',
     ];
 
     /** Akun neraca dengan buku pembantu khusus (diisi lewat sub-ledger agar cocok 100%). */
     public const SUBLEDGER_CONTROL_ACCOUNTS = [
-        '1-1002' => 'receivables',
-        '1-2000' => 'inventory',
-        '2-1000' => 'payables',
-        '2-1004' => 'customer_dp',
+        '1-103' => 'receivables',
+        '1-104' => 'inventory',
+        '1-201' => 'fixed_assets',
+        '1-202' => 'fixed_assets',
+        '2-101' => 'payables',
+        '2-103' => 'customer_dp',
     ];
 
-    /** Daftar akun bawaan lama (dipertahankan sebagai konstanta referensi). */
-    public const ACCOUNTS = ['1-1000', '1-1001', '1-3000', '1-3999', '3-2000'];
+    /** Akun neraca yang tidak relevan sebagai saldo awal cut-over (mis. Prive periode berjalan). */
+    public const EXCLUDED_ACCOUNTS = ['3-103'];
 
-    public const CAPITAL = '3-1000';
+    /** Daftar akun bawaan lama (dipertahankan sebagai konstanta referensi). */
+    public const ACCOUNTS = ['1-101', '1-102', '1-105', '2-102', '3-102'];
+
+    public const CAPITAL = '3-101';
 
     public const BALANCE_SHEET_TYPES = ['ASSET', 'LIABILITY', 'EQUITY'];
 
@@ -54,9 +66,26 @@ class OpeningBalanceService
     {
     }
 
+    /** Jurnal ACCOUNT_OPENING aktif (belum dibatalkan) pertama, atau null. */
     public function current(): ?JournalEntry
     {
-        return JournalEntry::where('reference_type', self::REFERENCE_TYPE)->orderBy('id')->first();
+        return JournalEntry::where('reference_type', self::REFERENCE_TYPE)
+            ->whereDoesntHave('reversal')
+            ->orderBy('id')
+            ->first();
+    }
+
+    /** Tanggal cut-over saldo awal (tanggal paling awal dari jurnal saldo awal aktif), atau null. */
+    public function cutoverDate(): ?string
+    {
+        $earliest = JournalEntry::where('status', 'POSTED')
+            ->whereIn('reference_type', ['SALDO_AWAL', 'ACCOUNT_OPENING', 'OPENING_BALANCE', 'RECEIVABLE_OPENING', 'PAYABLE_OPENING'])
+            ->whereDoesntHave('reversal')
+            ->orderBy('entry_date')
+            ->orderBy('id')
+            ->value('entry_date');
+
+        return $earliest ? \Illuminate\Support\Carbon::parse($earliest)->toDateString() : null;
     }
 
     /**
@@ -71,24 +100,34 @@ class OpeningBalanceService
             ->whereIn('account_type', self::BALANCE_SHEET_TYPES)
             ->where('account_code', '!=', self::CAPITAL)
             ->whereNotIn('account_code', array_keys(self::SUBLEDGER_CONTROL_ACCOUNTS))
+            ->whereNotIn('account_code', self::EXCLUDED_ACCOUNTS)
             ->orderBy('account_code')
             ->get();
     }
 
     /**
-     * @param  array<string, float|int|string|null>  $balances  saldo di sisi normal akun; 3-2000 boleh negatif
+     * @param  array<string, float|int|string|null>  $balances  saldo di sisi normal akun; 3-102 boleh negatif
+     * @param  float|null  $manualCapital  jika diisi, memvalidasi ketat bahwa Modal (3-101) sama dengan selisih penyeimbang (Debit = Kredit)
      */
-    public function post(string $date, array $balances, bool $allowAdditional = false, ?string $notes = null): JournalEntry
-    {
-        return DB::transaction(function () use ($date, $balances, $allowAdditional, $notes) {
+    public function post(
+        string $date,
+        array $balances,
+        bool $allowAdditional = false,
+        ?string $notes = null,
+        ?float $manualCapital = null,
+    ): JournalEntry {
+        return DB::transaction(function () use ($date, $balances, $allowAdditional, $notes, $manualCapital) {
             PeriodLock::assertOpen($date);
 
             // Kunci baris akun modal agar dua permintaan bersamaan tidak lolos pemeriksaan "belum ada" sekaligus.
             Account::where('account_code', self::CAPITAL)->lockForUpdate()->first();
 
-            $hasExisting = JournalEntry::where('reference_type', self::REFERENCE_TYPE)->lockForUpdate()->exists();
+            $hasExisting = JournalEntry::where('reference_type', self::REFERENCE_TYPE)
+                ->whereDoesntHave('reversal')
+                ->lockForUpdate()
+                ->exists();
             if ($hasExisting && ! $allowAdditional) {
-                throw new PosRuleException('Saldo awal akun sudah pernah dibukukan. Gunakan mode "Tambahan / Sinkronisasi Saldo Awal" untuk menambah akun neraca lain atau koreksi lewat jurnal manual.');
+                throw new PosRuleException('Saldo awal akun sudah pernah dibukukan. Gunakan mode tambahan atau batalkan (void) jurnal saldo awal lama terlebih dahulu.');
             }
 
             $eligible = self::eligibleAccounts()->keyBy('account_code');
@@ -99,9 +138,22 @@ class OpeningBalanceService
                 if ($raw === null || $raw === '') {
                     continue;
                 }
+                if ($code === self::CAPITAL) {
+                    continue;
+                }
                 if (! $eligible->has($code)) {
                     if (array_key_exists($code, self::SUBLEDGER_CONTROL_ACCOUNTS)) {
-                        throw new PosRuleException("Akun {$code} adalah akun kontrol buku pembantu. Input saldo awalnya melalui tab Persediaan/Piutang/Utang Awal agar buku pembantu cocok dengan buku besar.");
+                        $hint = match (self::SUBLEDGER_CONTROL_ACCOUNTS[$code]) {
+                            'fixed_assets' => 'menu Aset Tetap (Register Aset Tetap dengan sumber Modal/Saldo Awal)',
+                            'inventory' => 'tab Saldo Awal Persediaan (FIFO)',
+                            'receivables' => 'tab Saldo Awal Piutang',
+                            'payables' => 'tab Saldo Awal Utang',
+                            default => 'buku pembantu terkait',
+                        };
+                        throw new PosRuleException("Akun {$code} adalah akun kontrol buku pembantu. Input saldo awalnya melalui {$hint} agar buku pembantu cocok 100% dengan buku besar.");
+                    }
+                    if (in_array($code, self::EXCLUDED_ACCOUNTS, true)) {
+                        throw new PosRuleException("Akun {$code} (Prive Pemilik) adalah penarikan periode berjalan dan tidak diinput sebagai saldo awal cut-over.");
                     }
                     throw new PosRuleException("Akun {$code} tidak dapat diinput di saldo awal akun (bukan akun neraca aktif atau merupakan akun modal penyeimbang).");
                 }
@@ -110,7 +162,7 @@ class OpeningBalanceService
                 if ($amount == 0.0) {
                     continue;
                 }
-                if ($amount < 0 && $code !== '3-2000') {
+                if ($amount < 0 && $code !== '3-102') {
                     throw new PosRuleException("Saldo awal akun {$code} tidak boleh bernilai negatif.");
                 }
 
@@ -129,20 +181,80 @@ class OpeningBalanceService
             }
 
             $capital = round($capital, 2);
+
+            if ($manualCapital !== null) {
+                $manualCapital = round($manualCapital, 2);
+                $diff = round(abs($manualCapital - $capital), 2);
+                if ($diff >= 0.005) {
+                    throw new PosRuleException(
+                        'Neraca awal belum seimbang (selisih Rp '.number_format($diff, 0, ',', '.').'). '
+                        .'Modal Disetor (3-101) seharusnya Rp '.number_format($capital, 0, ',', '.').' agar Total Debit = Total Kredit.'
+                    );
+                }
+                $capital = $manualCapital;
+            }
+
             if ($capital > 0) {
-                $draft->credit(self::CAPITAL, $capital, 'Modal awal pemilik (penyeimbang saldo awal)');
+                $draft->credit(self::CAPITAL, $capital, $manualCapital !== null ? 'Modal disetor pemilik (saldo awal)' : 'Modal awal pemilik (penyeimbang saldo awal)');
             } elseif ($capital < 0) {
                 $draft->debit(self::CAPITAL, -$capital, 'Penyesuaian modal awal (penyeimbang saldo awal)');
             }
 
-            $refId = $hasExisting
+            $refId = $hasExisting || JournalEntry::where('reference_type', self::REFERENCE_TYPE)->where('reference_id', 'SALDO-AWAL')->exists()
                 ? DocumentNumber::next(JournalEntry::class, 'reference_id', 'SA-AKUN', $date)
                 : 'SALDO-AWAL';
             $desc = $notes
                 ? "Saldo awal akun neraca (COA): {$notes}"
-                : ($hasExisting ? 'Tambahan / sinkronisasi saldo awal akun neraca (COA)' : 'Saldo awal akun neraca (sinkron COA)');
+                : ($hasExisting ? 'Tambahan saldo awal akun neraca (COA)' : 'Saldo awal akun neraca (cut-over COA)');
 
             return $draft->post($this->engine, self::REFERENCE_TYPE, $refId, $desc, $date);
+        }, 3);
+    }
+
+    /**
+     * Pembatalan (void) jurnal saldo awal akun oleh OWNER via jurnal pembalik bertanggal sama.
+     * Menjaga audit trail (tidak menghapus jurnal POSTED) dan mematuhi batas saldo kas/bank tidak negatif.
+     */
+    public function voidAccountOpening(string $entryNumber, string $reason, User $user): JournalEntry
+    {
+        return DB::transaction(function () use ($entryNumber, $reason, $user) {
+            Account::where('account_code', self::CAPITAL)->lockForUpdate()->first();
+
+            $entry = JournalEntry::with(['items.account', 'reversal'])
+                ->where('entry_number', $entryNumber)
+                ->where('reference_type', self::REFERENCE_TYPE)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $entry) {
+                throw new PosRuleException("Jurnal saldo awal akun {$entryNumber} tidak ditemukan.");
+            }
+            if ($entry->reversal !== null) {
+                throw new PosRuleException("Jurnal {$entryNumber} sudah pernah dibatalkan ({$entry->reversal->entry_number}).");
+            }
+
+            $entryDate = $entry->entry_date->toDateString();
+            PeriodLock::assertOpen($entryDate);
+
+            $draft = new JournalDraft();
+            foreach ($entry->items as $item) {
+                $code = $item->account->account_code;
+                if ((float) $item->debit > 0) {
+                    $draft->credit($code, (float) $item->debit, "Pembatalan saldo awal {$entry->entry_number}: {$reason}");
+                }
+                if ((float) $item->credit > 0) {
+                    $draft->debit($code, (float) $item->credit, "Pembatalan saldo awal {$entry->entry_number}: {$reason}");
+                }
+            }
+
+            return $draft->post(
+                $this->engine,
+                self::REVERSAL_TYPE,
+                $entry->entry_number,
+                "Pembatalan saldo awal akun {$entry->entry_number} oleh {$user->name}: {$reason}",
+                $entryDate,
+                $entry->id
+            );
         }, 3);
     }
 
@@ -188,6 +300,12 @@ class OpeningBalanceService
             $openingCredit = $debitNet < 0 ? -$debitNet : 0.0;
             $openingNormal = $account->normal_balance === 'DEBIT' ? $debitNet : -$debitNet;
 
+            // Sembunyikan akun non-saldo-awal (mis. 3-103 Prive) bila saldo awalnya Rp 0.
+            $isExcluded = in_array($account->account_code, self::EXCLUDED_ACCOUNTS, true);
+            if ($isExcluded && abs($debitNet) < 0.005) {
+                continue;
+            }
+
             $totalOpeningDebit += $openingDebit;
             $totalOpeningCredit += $openingCredit;
 
@@ -217,6 +335,7 @@ class OpeningBalanceService
                 'is_balancing_equity' => $account->account_code === self::CAPITAL,
                 'can_direct_input' => (bool) $account->is_active
                     && $subledgerKind === null
+                    && ! $isExcluded
                     && $account->account_code !== self::CAPITAL,
                 'opening_debit' => round($openingDebit, 2),
                 'opening_credit' => round($openingCredit, 2),
@@ -234,34 +353,54 @@ class OpeningBalanceService
             'opening_posted' => InventoryValueJournal::openingEntry() !== null,
         ];
 
-        // Sub-ledger: Piutang Dagang (1-1002)
-        $receivables = OpeningReceivable::all();
+        // Sub-ledger: Piutang Dagang (1-103) — abaikan faktur BATAL
+        $receivables = OpeningReceivable::where('status', '!=', 'BATAL')->get();
         $recOriginal = round((float) $receivables->sum('total_amount'), 2);
         $recPaid = round((float) $receivables->sum('paid_amount'), 2);
         $recOutstanding = round($recOriginal - $recPaid, 2);
-        $recLedger = isset($ledgerByCode['1-1002']) ? $ledgerByCode['1-1002']->signed('DEBIT') : 0.0;
+        $recLedger = isset($ledgerByCode['1-103']) ? $ledgerByCode['1-103']->signed('DEBIT') : 0.0;
 
-        // Sub-ledger: Hutang Dagang (2-1000)
-        $openingPayables = Purchase::where('purchase_number', 'like', OpeningSubledgerService::PAYABLE_PREFIX.'-%')->get();
+        // Sub-ledger: Hutang Dagang (2-101) — abaikan faktur BATAL
+        $openingPayables = Purchase::where('purchase_number', 'like', OpeningSubledgerService::PAYABLE_PREFIX.'-%')
+            ->where('status', '!=', 'BATAL')
+            ->get();
         $allTempoPayables = Purchase::where('payment_method', 'TEMPO')->where('status', '!=', 'BATAL')->get();
         $apOpenTotal = round((float) $allTempoPayables->sum(fn (Purchase $p) => $p->remaining()), 2);
-        $apLedger = isset($ledgerByCode['2-1000']) ? $ledgerByCode['2-1000']->signed('CREDIT') : 0.0;
+        $apLedger = isset($ledgerByCode['2-101']) ? $ledgerByCode['2-101']->signed('CREDIT') : 0.0;
+
+        // Sub-ledger: Aset Tetap (1-201 & 1-202)
+        $activeAssets = FixedAsset::where('status', 'ACTIVE')->withSum('depreciations', 'amount')->get();
+        $faCost = round((float) $activeAssets->sum('acquisition_cost'), 2);
+        $faAccum = round((float) $activeAssets->sum(fn (FixedAsset $a) => (float) $a->opening_accumulated_depreciation + (float) ($a->depreciations_sum_amount ?? 0)), 2);
+        $faLedgerCost = isset($ledgerByCode['1-201']) ? $ledgerByCode['1-201']->signed('DEBIT') : 0.0;
+        $faLedgerAccum = isset($ledgerByCode['1-202']) ? $ledgerByCode['1-202']->signed('CREDIT') : 0.0;
 
         // Riwayat jurnal saldo awal
-        $history = JournalEntry::with(['items.account', 'creator'])
+        $history = JournalEntry::with(['items.account', 'creator', 'reversal', 'reversalOf'])
             ->where('status', 'POSTED')
             ->whereIn('reference_type', self::OPENING_TYPES)
             ->orderByDesc('entry_date')
             ->orderByDesc('id')
             ->limit(50)
             ->get()
-            ->map(fn (JournalEntry $j) => $j->toApiArray())
+            ->map(function (JournalEntry $j) {
+                $arr = $j->toApiArray();
+                $arr['is_reversed'] = $j->reversal !== null;
+                $arr['reversed_by_entry_number'] = $j->reversal?->entry_number;
+                $arr['reversal_of_entry_number'] = $j->reversalOf?->entry_number;
+                $arr['can_void'] = $j->reference_type === self::REFERENCE_TYPE
+                    && $j->reversal === null
+                    && $j->reversal_of_id === null;
+
+                return $arr;
+            })
             ->values()
             ->all();
 
         $firstAccountOpening = $this->current();
 
         return [
+            'cutover_date' => $this->cutoverDate(),
             'has_account_opening' => $firstAccountOpening !== null,
             'account_opening_entry' => $firstAccountOpening?->toApiArray(),
             'accounts' => $rows,
@@ -293,6 +432,15 @@ class OpeningBalanceService
                     'all_open_total' => $apOpenTotal,
                     'ledger_balance' => round($apLedger, 2),
                     'difference' => round($apOpenTotal - $apLedger, 2),
+                ],
+                'fixed_assets' => [
+                    'count' => $activeAssets->count(),
+                    'register_cost' => $faCost,
+                    'register_accumulated' => $faAccum,
+                    'ledger_cost' => round($faLedgerCost, 2),
+                    'ledger_accumulated' => round($faLedgerAccum, 2),
+                    'cost_difference' => round($faCost - $faLedgerCost, 2),
+                    'accumulated_difference' => round($faAccum - $faLedgerAccum, 2),
                 ],
             ],
             'history' => $history,

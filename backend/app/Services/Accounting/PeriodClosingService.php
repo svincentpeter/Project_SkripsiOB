@@ -17,9 +17,11 @@ use Illuminate\Support\Facades\DB;
  */
 class PeriodClosingService
 {
-    public const RETAINED_EARNINGS = '3-2000';
+    public const RETAINED_EARNINGS = '3-102';
 
-    /** Percobaan ulang saat deadlock, mis. X 1-3999 → nomor JRN vs saldo awal (nomor JRN → FK S 1-3999). */
+    public const DRAWINGS = '3-103';
+
+    /** Percobaan ulang saat deadlock, mis. X 1-202 → nomor JRN vs saldo awal (nomor JRN → FK S 1-202). */
     private const ATTEMPTS = 3;
 
     public function __construct(
@@ -49,8 +51,8 @@ class PeriodClosingService
         return DB::transaction(function () use ($period, $end, $notes, $user) {
             $this->serialize();
             // Kunci register sebelum bacaan biasa pertama: snapshot REPEATABLE READ lalu dibuat setelah kunci diperoleh,
-            // sehingga saldo yang ditutup memuat penyusutan yang commit selama menunggu. Urutan X 3-2000 → X 1-3999 →
-            // nomor JRN; tidak ada alur yang memegang 1-3999 lalu meminta 3-2000.
+            // sehingga saldo yang ditutup memuat penyusutan yang commit selama menunggu. Urutan X 3-102 → X 1-202 →
+            // nomor JRN; tidak ada alur yang memegang 1-202 lalu meminta 3-102.
             FixedAssetService::lockRegister();
 
             $lock = PeriodLock::lockDate();
@@ -67,7 +69,14 @@ class PeriodClosingService
 
             $draft = new JournalDraft();
             $netIncome = 0.0;
+            $priveBalance = 0.0;
+            $isYearEnd = str_ends_with($period, '-12');
+
             foreach (LedgerBalances::forRange(null, $end) as $b) {
+                if ($isYearEnd && $b->account->account_code === self::DRAWINGS) {
+                    $priveBalance = $b->signed('DEBIT');
+                    continue;
+                }
                 if (! in_array($b->account->account_type, ['REVENUE', 'EXPENSE'], true)) {
                     continue;
                 }
@@ -87,9 +96,20 @@ class PeriodClosingService
                 $draft->debit(self::RETAINED_EARNINGS, -$netIncome, "Rugi bersih s/d {$end} ke Laba Ditahan");
             }
 
+            // Tutup buku akhir tahun (Desember): saldo Prive Pemilik (3-103) ditutup ke Laba Ditahan (3-102)
+            // agar di awal tahun baru (1 Januari) akun Prive kembali Rp 0 dan tidak menumpuk lintas tahun.
+            $priveBalance = round($priveBalance, 2);
+            if ($isYearEnd && $priveBalance > 0) {
+                $draft->debit(self::RETAINED_EARNINGS, $priveBalance, "Tutup Prive Pemilik akhir tahun {$period} ke Laba Ditahan");
+                $draft->credit(self::DRAWINGS, $priveBalance, "Tutup Prive Pemilik akhir tahun {$period}");
+            } elseif ($isYearEnd && $priveBalance < 0) {
+                $draft->debit(self::DRAWINGS, -$priveBalance, "Tutup saldo kredit Prive akhir tahun {$period}");
+                $draft->credit(self::RETAINED_EARNINGS, -$priveBalance, "Penyesuaian penutupan Prive akhir tahun {$period} ke Laba Ditahan");
+            }
+
             $entry = $draft->isEmpty()
                 ? null
-                : $draft->post($this->engine, 'PERIOD_CLOSING', "TUTUP-{$period}", "Jurnal penutup periode {$period}", $end);
+                : $draft->post($this->engine, 'PERIOD_CLOSING', "TUTUP-{$period}", $isYearEnd ? "Jurnal penutup akhir tahun {$period}" : "Jurnal penutup periode {$period}", $end);
 
             return AccountingPeriodClosing::create([
                 'period' => $period,

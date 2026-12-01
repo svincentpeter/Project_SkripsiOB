@@ -3,6 +3,10 @@
 namespace App\Services\Pos;
 
 use App\Exceptions\PosRuleException;
+use App\Models\Account;
+use App\Models\Customer;
+use App\Models\JournalEntry;
+use App\Models\OpeningReceivable;
 use App\Models\PaymentProviderSetting;
 use App\Models\ProductPriceAudit;
 use App\Models\QrisTransaction;
@@ -16,12 +20,16 @@ use App\Services\DocumentNumber;
 use App\Services\FifoCostingService;
 use App\Services\JournalDraft;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Checkout POS: server menghitung ulang seluruh angka dari baris keranjang dan pembayaran,
  * memotong stok FIFO, lalu membukukan jurnal SAK EMKM dalam satu transaksi DB.
- * Setiap nota lunas saat checkout (Tunai, Transfer, QRIS, atau kombinasinya).
+ * Mendukung 3 mode transaksi (mengikuti ProjectOmahBan):
+ * - regular (Lunas penuh): Tunai, Transfer, QRIS, atau split.
+ * - bon (Piutang penuh): Rp 0 dibayar di kasir; 100% tagihan masuk 1-103 Piutang Usaha & Buku Pembantu Piutang.
+ * - dp (Uang Muka / bayar sebagian): sebagian dibayar di kasir (0 < DP < Total), sisanya masuk 1-103 Piutang Usaha.
  */
 class CheckoutService
 {
@@ -34,8 +42,11 @@ class CheckoutService
     public function checkout(array $data, ?User $user): Sale
     {
         return DB::transaction(function () use ($data, $user) {
-            // Uang tunai hanya boleh masuk laci (akun 1-1000) selama shift kasir dibuka.
-            if (collect($data['payments'] ?? [])->contains('method', 'TUNAI')) {
+            $tag = (string) ($data['transaction_tag'] ?? 'regular');
+            $rawPayments = $data['payments'] ?? [];
+
+            // Uang tunai hanya boleh masuk laci (akun 1-101) selama shift kasir dibuka.
+            if (collect($rawPayments)->contains('method', 'TUNAI')) {
                 CashSessionService::requireOpen();
             }
             $lines = CartLines::build($data['items'], $user);
@@ -47,17 +58,73 @@ class CheckoutService
             }
             $grandTotal = round($subtotal - $notaDiscount, 2);
 
-            $payments = $this->buildPayments($data['payments'] ?? [], $grandTotal);
+            // Resolusi & validasi pelanggan untuk mode BON / DP (wajib nama pelanggan nyata untuk Buku Pembantu Piutang)
+            $customer = null;
+            $customerName = trim((string) ($data['customer_name'] ?? ''));
+            $customerPhone = ! empty($data['customer_phone']) ? trim((string) $data['customer_phone']) : null;
+            if (! empty($data['customer_id'])) {
+                $customer = Customer::find((int) $data['customer_id']);
+                if ($customer && $customerName === '') {
+                    $customerName = $customer->customer_name;
+                }
+                if ($customer && $customerPhone === null && $customer->phone) {
+                    $customerPhone = $customer->phone;
+                }
+            }
+
+            if (in_array($tag, ['bon', 'dp'], true)) {
+                if ($grandTotal <= 0) {
+                    throw new PosRuleException('Transaksi BON/DP harus memiliki total tagihan lebih dari Rp 0.');
+                }
+                $normalizedName = mb_strtolower($customerName);
+                if ($customerName === '' || in_array($normalizedName, ['pelanggan walk-in', 'pelanggan umum', 'umum', 'walk-in'], true)) {
+                    throw new PosRuleException('Nama pelanggan wajib diisi untuk transaksi '.($tag === 'bon' ? 'BON (Piutang)' : 'DP (Uang Muka)').'.');
+                }
+                if (! $customer) {
+                    $customer = Customer::where('customer_name', $customerName)->first();
+                    if (! $customer) {
+                        $customer = Customer::create([
+                            'customer_code' => DocumentNumber::next(Customer::class, 'customer_code', 'PLG'),
+                            'customer_name' => $customerName,
+                            'phone' => $customerPhone,
+                            'is_active' => true,
+                            'branch_id' => 3,
+                        ]);
+                    }
+                }
+                Account::where('account_code', PosAccounts::RECEIVABLE)->update(['is_active' => true]);
+            }
+
+            $payments = $this->buildPayments($rawPayments, $grandTotal, $tag);
+            $paidTotal = round(array_sum(array_column($payments, 'amount')), 2);
+            $unpaidAmount = round(max(0.0, $grandTotal - $paidTotal), 2);
 
             $reference = DocumentNumber::next(Sale::class, 'reference', 'OB3-INV');
             $date = now()->toDateString();
+            $dueDate = in_array($tag, ['bon', 'dp'], true)
+                ? (! empty($data['due_date']) ? Carbon::parse($data['due_date'])->toDateString() : now()->addDays(14)->toDateString())
+                : null;
+            if ($dueDate !== null && $dueDate < $date) {
+                throw new PosRuleException('Tanggal jatuh tempo tidak boleh lebih awal dari tanggal transaksi.');
+            }
+
             $single = count($payments) === 1 ? $payments[0] : null;
+            $saleStatus = match ($tag) {
+                'bon' => 'BELUM_LUNAS',
+                'dp' => 'DP',
+                default => 'LUNAS',
+            };
+            $salePaymentMethod = match ($tag) {
+                'bon' => 'HUTANG_BON',
+                'dp' => $single ? 'DP_'.$single['method'] : 'DP_SPLIT',
+                default => $single['method'] ?? 'SPLIT',
+            };
 
             $sale = Sale::create([
                 'reference' => $reference,
                 'date' => $date,
-                'customer_name' => $data['customer_name'] ?? 'Pelanggan Walk-In',
-                'customer_phone' => $data['customer_phone'] ?? null,
+                'customer_name' => $customerName !== '' ? $customerName : 'Pelanggan Walk-In',
+                'customer_phone' => $customerPhone,
                 'vehicle_plate' => $data['vehicle_plate'] ?? 'Umum',
                 'vehicle_model' => $data['vehicle_model'] ?? null,
                 'cashier_name' => $user?->name ?? 'Kasir POS',
@@ -65,9 +132,11 @@ class CheckoutService
                 'gross_sales_amount' => round(array_sum(array_column($lines, 'gross')), 2),
                 'discount_amount' => round(array_sum(array_column($lines, 'discount')) + $notaDiscount, 2),
                 'total_amount' => $grandTotal,
-                'paid_amount' => round(array_sum(array_column($payments, 'amount')), 2),
+                'paid_amount' => $paidTotal,
+                'dp_applied' => $tag === 'dp' ? $paidTotal : 0,
+                'due_date' => $dueDate,
                 'change_amount' => round(array_sum(array_column($payments, 'change_amount')), 2),
-                'payment_method' => $single['method'] ?? 'SPLIT',
+                'payment_method' => $salePaymentMethod,
                 'payment_reference' => $single['reference'] ?? null,
                 'payment_provider' => $single['provider_name'] ?? null,
                 'fee_percentage' => $single['fee_percentage'] ?? 0,
@@ -76,12 +145,13 @@ class CheckoutService
                 'total_hpp' => 0,
                 'total_profit' => 0,
                 'notes' => $data['notes'] ?? null,
-                'status' => 'LUNAS',
+                'status' => $saleStatus,
+                'transaction_tag' => $tag,
                 'stock_deducted' => true,
                 'branch_id' => 3,
             ]);
 
-            // HPP hanya dari FIFO: jasa (termasuk jasa manual) tidak punya harga pokok, jadi total_hpp = jurnal 5-1000.
+            // HPP hanya dari FIFO: jasa (termasuk jasa manual) tidak punya harga pokok, jadi total_hpp = jurnal 5-101.
             $fifoCogs = $this->storeLines($sale, $lines, $user);
             $sale->update([
                 'total_hpp' => $fifoCogs,
@@ -94,7 +164,34 @@ class CheckoutService
                 $payment['qris_transaction']?->update(['sale_payment_id' => $salePayment->id]);
             }
 
-            $this->postJournal($sale, $lines, $payments, $notaDiscount, $fifoCogs);
+            $journal = $this->postJournal($sale, $lines, $payments, $notaDiscount, $fifoCogs, $unpaidAmount);
+
+            // Daftarkan sisa tagihan BON / DP ke Buku Pembantu Piutang agar 1-103 selalu cocok 100% dan dapat dilunasi kasir.
+            if ($unpaidAmount > 0 && in_array($tag, ['bon', 'dp'], true)) {
+                $prefix = $tag === 'bon' ? 'PIU-BON' : 'PIU-DP';
+                $recNumber = DocumentNumber::next(OpeningReceivable::class, 'receivable_number', $prefix, $date);
+                $recNote = $tag === 'bon'
+                    ? "Faktur BON POS {$sale->reference}".($sale->notes ? " — {$sale->notes}" : '')
+                    : "Sisa Faktur DP POS {$sale->reference} (Total Rp ".number_format($grandTotal, 0, ',', '.').', DP Rp '.number_format($paidTotal, 0, ',', '.').')'.($sale->notes ? " — {$sale->notes}" : '');
+
+                OpeningReceivable::create([
+                    'receivable_number' => $recNumber,
+                    'customer_id' => $customer?->id,
+                    'sale_id' => $sale->id,
+                    'source_type' => $tag === 'bon' ? 'POS_BON' : 'POS_DP',
+                    'customer_name' => $sale->customer_name,
+                    'customer_phone' => $sale->customer_phone,
+                    'invoice_number' => $sale->reference,
+                    'receivable_date' => $date,
+                    'due_date' => $dueDate,
+                    'total_amount' => $unpaidAmount,
+                    'paid_amount' => 0,
+                    'status' => 'BELUM_LUNAS',
+                    'journal_entry_number' => $journal?->entry_number,
+                    'notes' => $recNote,
+                    'operator_name' => $user?->name ?? $sale->cashier_name,
+                ]);
+            }
 
             return $sale->fresh();
         }, 3); // korban deadlock/lock-wait diulang; closure hanya menulis DB, jadi aman diulang
@@ -103,8 +200,16 @@ class CheckoutService
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function buildPayments(array $input, float $amountDue): array
+    private function buildPayments(array $input, float $amountDue, string $tag = 'regular'): array
     {
+        if ($tag === 'bon') {
+            if (count($input) > 0) {
+                throw new PosRuleException('Faktur BON (Piutang penuh) tidak menerima pembayaran di kasir. Gunakan mode Transaksi DP bila pelanggan membayar uang muka.');
+            }
+
+            return [];
+        }
+
         $payments = [];
         $claimed = [];
         foreach ($input as $row) {
@@ -125,7 +230,7 @@ class CheckoutService
             }
 
             // QRIS dinamis (ada nomor order Midtrans) harus lunas dan dipakai sekali. QRIS statis tanpa nomor order
-            // dicatat atas konfirmasi kasir; pemeriksaannya lewat rekonsiliasi bank 1-1001.
+            // dicatat atas konfirmasi kasir; pemeriksaannya lewat rekonsiliasi bank 1-102.
             $qris = null;
             if ($method === 'QRIS' && ! empty($row['reference'])) {
                 $qris = $this->claimQris($row['reference'], $amount, $claimed);
@@ -148,6 +253,18 @@ class CheckoutService
         }
 
         $paid = round(array_sum(array_column($payments, 'amount')), 2);
+
+        if ($tag === 'dp') {
+            if ($paid <= 0) {
+                throw new PosRuleException('Transaksi DP wajib memiliki pembayaran uang muka. Gunakan mode Faktur BON bila belum ada pembayaran.');
+            }
+            if ($paid >= $amountDue - 0.001) {
+                throw new PosRuleException('Nominal DP menutup seluruh tagihan (Rp '.number_format($amountDue, 0, ',', '.').'). Gunakan mode Lunas (Reguler).');
+            }
+
+            return $payments;
+        }
+
         if (abs($paid - $amountDue) > 0.001) {
             throw new PosRuleException(
                 'Total pembayaran (Rp '.number_format($paid, 0, ',', '.').') tidak sama dengan tagihan (Rp '.number_format($amountDue, 0, ',', '.').').'
@@ -186,7 +303,7 @@ class CheckoutService
     /**
      * Provider dari pengaturan server, bukan nama/fee kiriman klien. QRIS wajib punya provider karena MDR-nya
      * dihitung dari sana; transfer boleh tanpa provider (hanya label bank). Semua transfer dan QRIS tetap
-     * dibukukan ke satu rekening bank toko (1-1001, PosAccounts::forMethod).
+     * dibukukan ke satu rekening bank toko (1-102, PosAccounts::forMethod).
      */
     private function provider(string $method, mixed $id): ?PaymentProviderSetting
     {
@@ -298,13 +415,20 @@ class CheckoutService
         return round($fifoCogs, 2);
     }
 
-    private function postJournal(Sale $sale, array $lines, array $payments, float $notaDiscount, float $fifoCogs): void
+    private function postJournal(Sale $sale, array $lines, array $payments, float $notaDiscount, float $fifoCogs, float $unpaidAmount = 0.0): ?JournalEntry
     {
         $ref = $sale->reference;
         $draft = new JournalDraft();
 
         foreach ($payments as $p) {
-            $draft->debit($p['account_code'], $p['net_received'], "Penerimaan {$p['method']} Nota {$ref}");
+            $label = $sale->transaction_tag === 'dp' ? "Penerimaan DP {$p['method']} Nota {$ref}" : "Penerimaan {$p['method']} Nota {$ref}";
+            $draft->debit($p['account_code'], $p['net_received'], $label);
+        }
+        if ($unpaidAmount > 0) {
+            $piutangLabel = $sale->transaction_tag === 'dp'
+                ? "Sisa Piutang Faktur DP Nota {$ref} ({$sale->customer_name})"
+                : "Piutang Faktur BON Nota {$ref} ({$sale->customer_name})";
+            $draft->debit(PosAccounts::RECEIVABLE, $unpaidAmount, $piutangLabel);
         }
         $draft->debit(PosAccounts::MDR_EXPENSE, array_sum(array_column($payments, 'fee_amount')), "Beban MDR QRIS Nota {$ref}");
         $draft->debit(PosAccounts::SALES_DISCOUNT, array_sum(array_column($lines, 'discount')) + $notaDiscount, "Diskon penjualan Nota {$ref}");
@@ -319,9 +443,15 @@ class CheckoutService
 
         // Nota bernilai Rp 0 (mis. jasa gratis tanpa HPP) tidak menggerakkan akun apa pun: tanpa jurnal.
         if ($draft->isEmpty()) {
-            return;
+            return null;
         }
 
-        $draft->post($this->engine, 'POS_SALE', $ref, "Penjualan POS Kasir Nota {$ref} ({$sale->customer_name})", $sale->date->toDateString());
+        $tagTitle = match ($sale->transaction_tag) {
+            'bon' => 'Penjualan POS BON (Piutang)',
+            'dp' => 'Penjualan POS DP (Uang Muka)',
+            default => 'Penjualan POS Kasir',
+        };
+
+        return $draft->post($this->engine, 'POS_SALE', $ref, "{$tagTitle} Nota {$ref} ({$sale->customer_name})", $sale->date->toDateString());
     }
 }

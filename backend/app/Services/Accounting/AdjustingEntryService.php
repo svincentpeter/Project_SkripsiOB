@@ -13,15 +13,15 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Jurnal penyesuaian (AJP) akhir bulan:
- * - ACCRUAL: beban sudah terjadi, belum dibayar → Dr beban / Cr 2-1100; boleh dibalik otomatis tanggal 1 bulan berikutnya.
- * - PREPAID: beban dibayar di muka yang sudah terpakai → Dr beban / Cr 1-1100.
+ * - ACCRUAL: beban sudah terjadi, belum dibayar → Dr beban / Cr 2-102; boleh dibalik otomatis tanggal 1 bulan berikutnya.
+ * - PREPAID: beban dibayar di muka yang sudah terpakai → Dr beban / Cr 1-105.
  */
 class AdjustingEntryService
 {
     public const ENTRY = 'ADJUSTING_ENTRY';
     public const REVERSAL = 'ADJUSTING_REVERSAL';
-    public const ACCRUED = '2-1100';
-    public const PREPAID = '1-1100';
+    public const ACCRUED = '2-102';
+    public const PREPAID = '1-105';
 
     /** Percobaan ulang saat deadlock/lock wait timeout, mis. dua AJP bulan yang sama berebut celah nomor AJP. */
     private const ATTEMPTS = 3;
@@ -43,7 +43,7 @@ class AdjustingEntryService
 
         return DB::transaction(function () use ($data, $end) {
             // Kunci S baris Laba Ditahan sebelum kunci nomor apa pun: tutup/buka buku memegang X baris ini sepanjang
-            // transaksinya, jadi AJP tidak bisa masuk ke bulan yang sedang ditutup (urutan S 3-2000 → AJP → JRN).
+            // transaksinya, jadi AJP tidak bisa masuk ke bulan yang sedang ditutup (urutan S 3-102 → AJP → JRN).
             Account::where('account_code', PeriodClosingService::RETAINED_EARNINGS)->sharedLock()->first();
             $lock = PeriodLock::lockDate(locking: true);
             // Tanggal pembalik (tanggal 1 bulan berikutnya) selalu setelah $end, dan tutup buku menyapu bulan-bulan
@@ -83,7 +83,7 @@ class AdjustingEntryService
     }
 
     /**
-     * Beban dibayar di muka yang terpakai tidak boleh melebihi saldo 1-1100: per $end maupun per tanggal sesudahnya
+     * Beban dibayar di muka yang terpakai tidak boleh melebihi saldo 1-105: per $end maupun per tanggal sesudahnya
      * (pemakaian bulan berikutnya yang sudah dibukukan). Bacaan berkunci, seperti pengaman saldo kas.
      */
     private static function assertPrepaidCovers(float $amount, string $end): void
@@ -109,7 +109,7 @@ class AdjustingEntryService
 
         if (round($lowest - $amount, 2) < 0) {
             throw new PosRuleException(sprintf(
-                'Saldo Beban Dibayar di Muka (1-1100) hanya Rp %s; pemakaian Rp %s akan membuatnya negatif. Catat dulu pembayaran di mukanya.',
+                'Saldo Beban Dibayar di Muka (1-105) hanya Rp %s; pemakaian Rp %s akan membuatnya negatif. Catat dulu pembayaran di mukanya.',
                 number_format(max(0, $lowest), 0, ',', '.'),
                 number_format($amount, 0, ',', '.'),
             ));

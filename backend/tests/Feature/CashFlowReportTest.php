@@ -25,13 +25,13 @@ class CashFlowReportTest extends TestCase
     private function postAprilActivity(): void
     {
         // Penjualan lunas split: tunai 50rb + transfer 50rb, HPP 60rb.
-        $this->postJournal('2021-04-10', [['1-1000', 50000, 0], ['1-1001', 50000, 0], ['4-1000', 0, 100000]]);
-        $this->postJournal('2021-04-10', [['5-1000', 60000, 0], ['1-2000', 0, 60000]]);
+        $this->postJournal('2021-04-10', [['1-101', 50000, 0], ['1-102', 50000, 0], ['4-101', 0, 100000]]);
+        $this->postJournal('2021-04-10', [['5-101', 60000, 0], ['1-104', 0, 60000]]);
         // Setor kas laci ke bank: tidak mengubah total kas.
-        $this->postJournal('2021-04-11', [['1-1001', 30000, 0], ['1-1000', 0, 30000]]);
-        $this->postJournal('2021-04-12', [['6-1001', 20000, 0], ['1-1000', 0, 20000]]);
-        $this->postJournal('2021-04-13', [['2-1000', 40000, 0], ['1-1001', 0, 40000]]);
-        $this->postJournal('2021-04-14', [['1-1001', 500000, 0], ['3-1000', 0, 500000]]);
+        $this->postJournal('2021-04-11', [['1-102', 30000, 0], ['1-101', 0, 30000]]);
+        $this->postJournal('2021-04-12', [['6-102', 20000, 0], ['1-101', 0, 20000]]);
+        $this->postJournal('2021-04-13', [['2-101', 40000, 0], ['1-102', 0, 40000]]);
+        $this->postJournal('2021-04-14', [['1-102', 500000, 0], ['3-101', 0, 500000]]);
     }
 
     public function test_cash_flow_classifies_and_reconciles(): void
@@ -62,7 +62,7 @@ class CashFlowReportTest extends TestCase
 
         $this->getJson('/api/v1/accounting/cash-balances')
             ->assertOk()
-            ->assertJsonStructure(['data' => ['1-1000', '1-1001']]);
+            ->assertJsonStructure(['data' => ['1-101', '1-102']]);
     }
 
     public function test_account_opening_entry_is_not_a_cash_flow_but_feeds_beginning_cash(): void
@@ -70,7 +70,7 @@ class CashFlowReportTest extends TestCase
         $before = app(CashFlowReport::class)->build('2019-03-01', '2019-03-31');
 
         // Diposting langsung: lewat OpeningBalanceService saldo awal hanya bisa dibukukan sekali.
-        $this->postJournal('2019-03-05', [['1-1000', 100000, 0], ['1-3000', 500000, 0], ['3-1000', 0, 600000]], 'ACCOUNT_OPENING');
+        $this->postJournal('2019-03-05', [['1-101', 100000, 0], ['1-201', 500000, 0], ['3-101', 0, 600000]], 'ACCOUNT_OPENING');
 
         $cf = app(CashFlowReport::class)->build('2019-03-01', '2019-03-31');
 
@@ -86,7 +86,7 @@ class CashFlowReportTest extends TestCase
     {
         $before = app(CashFlowReport::class)->build('2019-05-01', '2019-05-31');
 
-        $this->postJournal('2019-05-10', [['1-3000', 250000, 0], ['1-1001', 0, 250000]]);
+        $this->postJournal('2019-05-10', [['1-201', 250000, 0], ['1-102', 0, 250000]]);
 
         $cf = app(CashFlowReport::class)->build('2019-05-01', '2019-05-31');
 
@@ -100,7 +100,7 @@ class CashFlowReportTest extends TestCase
     {
         $before = app(CashFlowReport::class)->build('2019-07-01', '2019-07-31');
 
-        $this->postJournal('2019-06-30', [['1-1000', 70000, 0], ['4-1000', 0, 70000]]);
+        $this->postJournal('2019-06-30', [['1-101', 70000, 0], ['4-101', 0, 70000]]);
 
         $cf = app(CashFlowReport::class)->build('2019-07-01', '2019-07-31');
 
@@ -115,8 +115,8 @@ class CashFlowReportTest extends TestCase
         $before = app(CashFlowReport::class)->build('2019-09-01', '2019-09-30');
 
         $entry = (new JournalDraft())
-            ->debit('1-1000', 90000, 'uji')
-            ->credit('4-1000', 90000, 'uji')
+            ->debit('1-101', 90000, 'uji')
+            ->credit('4-101', 90000, 'uji')
             ->post(app(AccountingEngine::class), 'TEST', 'CF-'.uniqid(), 'Uji tanpa tipe referensi', '2019-09-10');
         $entry->update(['reference_type' => null]);
 

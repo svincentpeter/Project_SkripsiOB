@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Shift kasir untuk satu laci (akun 1-1000). Jendela shift = jurnal dengan id di (from_entry_id, to_entry_id].
+ * Shift kasir untuk satu laci (akun 1-101). Jendela shift = jurnal dengan id di (from_entry_id, to_entry_id].
  */
 class CashSession extends Model
 {

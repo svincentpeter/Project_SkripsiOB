@@ -20,7 +20,7 @@ class AdjustingEntryApiTest extends TestCase
         return array_merge([
             'period' => '2019-03',
             'kind' => 'ACCRUAL',
-            'account_code' => '6-1001',
+            'account_code' => '6-102',
             'amount' => 450000,
             'description' => 'Tagihan listrik Maret belum datang',
             'auto_reverse' => true,
@@ -46,22 +46,22 @@ class AdjustingEntryApiTest extends TestCase
         $this->assertStringStartsWith('AJP-201903-', $entry['reference_id']);
         $this->assertSame($entry['reference_id'], $reversal['reference_id']);
         $this->assertSame($entry['entry_number'], $reversal['reversal_of']);
-        $this->assertEquals(450000, $this->line($entry, '6-1001')['debit']);
-        $this->assertEquals(450000, $this->line($entry, '2-1100')['credit']);
-        $this->assertEquals(450000, $this->line($reversal, '2-1100')['debit']);
-        $this->assertEquals(450000, $this->line($reversal, '6-1001')['credit']);
+        $this->assertEquals(450000, $this->line($entry, '6-102')['debit']);
+        $this->assertEquals(450000, $this->line($entry, '2-102')['credit']);
+        $this->assertEquals(450000, $this->line($reversal, '2-102')['debit']);
+        $this->assertEquals(450000, $this->line($reversal, '6-102')['credit']);
     }
 
-    /** Sewa dibayar di muka: Dr 1-1100 / Cr 3-1000 sehingga saldo 1-1100 = $amount + sisa data lain. */
+    /** Sewa dibayar di muka: Dr 1-105 / Cr 3-101 sehingga saldo 1-105 = $amount + sisa data lain. */
     private function prepay(float $amount, string $date = '2019-03-01'): void
     {
-        (new JournalDraft())->debit('1-1100', $amount, 'uji')->credit('3-1000', $amount, 'uji')
+        (new JournalDraft())->debit('1-105', $amount, 'uji')->credit('3-101', $amount, 'uji')
             ->post(app(AccountingEngine::class), 'TEST', 'PRE-'.uniqid(), 'Uji sewa dibayar di muka', $date);
     }
 
     private function prepaidBalance(): float
     {
-        return round((float) JournalItem::whereHas('account', fn ($q) => $q->where('account_code', '1-1100'))
+        return round((float) JournalItem::whereHas('account', fn ($q) => $q->where('account_code', '1-105'))
             ->whereHas('journalEntry', fn ($q) => $q->where('status', 'POSTED'))->sum(DB::raw('debit - credit')), 2);
     }
 
@@ -69,27 +69,27 @@ class AdjustingEntryApiTest extends TestCase
     {
         $this->prepay(2000000);
         $res = $this->postJson(self::URL, $this->payload([
-            'kind' => 'PREPAID', 'account_code' => '6-1003', 'amount' => 2000000,
+            'kind' => 'PREPAID', 'account_code' => '6-103', 'amount' => 2000000,
             'description' => 'Sewa toko Maret dari sewa dibayar di muka', 'auto_reverse' => false,
         ]))->assertCreated()->assertJsonCount(1, 'data.journals');
 
         $entry = $res->json('data.journals.0');
-        $this->assertEquals(2000000, $this->line($entry, '6-1003')['debit']);
-        $this->assertEquals(2000000, $this->line($entry, '1-1100')['credit']);
+        $this->assertEquals(2000000, $this->line($entry, '6-103')['debit']);
+        $this->assertEquals(2000000, $this->line($entry, '1-105')['credit']);
     }
 
     public function test_prepayment_usage_cannot_exceed_the_prepaid_balance(): void
     {
-        // Saldo 1-1100 di DB uji bisa berisi sisa data lain: buat tepat Rp 1.000.000 per 1 Maret 2019.
+        // Saldo 1-105 di DB uji bisa berisi sisa data lain: buat tepat Rp 1.000.000 per 1 Maret 2019.
         $gap = round(1000000 - $this->prepaidBalance(), 2);
         $gap > 0 ? $this->prepay($gap, '2019-03-01') : null;
         $this->assertGreaterThanOrEqual(1000000, $this->prepaidBalance());
         $prepaid = fn (float $amount, string $period = '2019-03') => $this->postJson(self::URL, $this->payload([
-            'period' => $period, 'kind' => 'PREPAID', 'account_code' => '6-1003', 'amount' => $amount, 'auto_reverse' => false,
+            'period' => $period, 'kind' => 'PREPAID', 'account_code' => '6-103', 'amount' => $amount, 'auto_reverse' => false,
         ]));
 
         $balance = $this->prepaidBalance();
-        $prepaid($balance + 1)->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, '1-1100'));
+        $prepaid($balance + 1)->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, '1-105'));
         $prepaid(600000, '2019-04')->assertCreated();
         // Maret masih cukup sendiri, tetapi pemakaian April yang sudah dibukukan akan membuat saldo April negatif.
         $prepaid($balance - 600000 + 1)->assertStatus(422);
@@ -105,7 +105,7 @@ class AdjustingEntryApiTest extends TestCase
 
     public function test_only_operating_expense_accounts_other_than_depreciation_are_allowed(): void
     {
-        foreach (['1-1000', '6-1011', '5-1000', '9-9999'] as $code) {
+        foreach (['1-101', '6-111', '5-101', '9-9999'] as $code) {
             $this->postJson(self::URL, $this->payload(['account_code' => $code]))
                 ->assertStatus(422)->assertJsonValidationErrors('account_code');
         }

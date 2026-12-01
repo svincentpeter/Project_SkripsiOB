@@ -17,11 +17,11 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Penerimaan barang dari supplier: dokumen pembelian (GR), batch FIFO baru, dan jurnal pembelian.
- * Pembelian TEMPO menjadi hutang supplier (2-1000) yang dilunasi lewat PayableService.
+ * Pembelian TEMPO menjadi hutang supplier (2-101) yang dilunasi lewat PayableService.
  */
 class GoodsReceiptService
 {
-    public const PAYMENT_ACCOUNTS = ['TUNAI' => '1-1000', 'TRANSFER_BCA' => '1-1001', 'TEMPO' => '2-1000'];
+    public const PAYMENT_ACCOUNTS = ['TUNAI' => '1-101', 'TRANSFER_BCA' => '1-102', 'TEMPO' => '2-101'];
 
     public function __construct(
         private readonly FifoCostingService $fifo,
@@ -64,7 +64,7 @@ class GoodsReceiptService
 
     /**
      * Penerimaan multi-produk dalam satu dokumen GR & satu jurnal pembelian seimbang (SAK EMKM).
-     * Seluruh selisih pembulatan faktur (DPP + PPN) diserap ke lapisan batch FIFO agar Σ(qty × modal) == saldo 1-2000.
+     * Seluruh selisih pembulatan faktur (DPP + PPN) diserap ke lapisan batch FIFO agar Σ(qty × modal) == saldo 1-104.
      *
      * @return array{purchase: Purchase, batch: \App\Models\ProductBatch, batches: list<\App\Models\ProductBatch>, journal: ?\App\Models\JournalEntry}
      */
@@ -133,7 +133,7 @@ class GoodsReceiptService
                 }
                 $diffCents = $invoiceCents - $sumCents;
                 if ($diffCents !== 0) {
-                    // Serap selisih pembulatan PPN faktur (biasanya ±Rp 1–5) ke baris bernilai terakhir agar FIFO == 1-2000 persis.
+                    // Serap selisih pembulatan PPN faktur (biasanya ±Rp 1–5) ke baris bernilai terakhir agar FIFO == 1-104 persis.
                     for ($i = count($prepared) - 1; $i >= 0; $i--) {
                         if ($prepared[$i]['line_cents'] + $diffCents > 0) {
                             $prepared[$i]['line_cents'] += $diffCents;
@@ -198,7 +198,7 @@ class GoodsReceiptService
                 $codes = implode(', ', array_map(fn ($b) => $b->batch_code, $lineBatches));
 
                 if ($lineTotal > 0) {
-                    $draft->debit('1-2000', $lineTotal, "Pembelian {$qty} pcs {$product->product_name} ({$codes})");
+                    $draft->debit('1-104', $lineTotal, "Pembelian {$qty} pcs {$product->product_name} ({$codes})");
                 }
 
                 $product->refresh()->load(['activeBatches', 'brandRelation']);

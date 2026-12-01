@@ -4,6 +4,7 @@ namespace App\Services\Pos;
 
 use App\Exceptions\PosRuleException;
 use App\Models\JournalEntry;
+use App\Models\OpeningReceivable;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Sale;
@@ -41,17 +42,30 @@ class SaleVoidService
             if (SalesReturn::where('sale_id', $sale->id)->sharedLock()->exists()) {
                 throw new PosRuleException("Nota {$sale->reference} sudah punya retur; kembalikan sisa barangnya lewat retur penjualan.");
             }
-            // Nota lama BON/DP (sebelum 2026-09-30): pembalik jurnalnya mengkredit piutang 1-1002 penuh atau
-            // memunculkan lagi uang muka 2-1004, padahal pelunasan/booking-nya sudah tidak bisa diurus dari POS.
+            // Nota BON/DP yang sudah menerima pelunasan piutang tidak dapat di-void langsung (harus koreksi jurnal manual).
             if (DB::table('receivable_payments')->where('sale_id', $sale->id)->sharedLock()->exists()) {
                 throw new PosRuleException("Nota BON {$sale->reference} sudah menerima pelunasan dan tidak dapat dibatalkan. Koreksi lewat jurnal manual.");
             }
-            if ($sale->booking_id !== null || (float) $sale->dp_applied > 0) {
+            $linkedReceivable = OpeningReceivable::where('sale_id', $sale->id)->lockForUpdate()->first();
+            if ($linkedReceivable && ((float) $linkedReceivable->paid_amount > 0 || $linkedReceivable->payments()->exists())) {
+                throw new PosRuleException("Nota {$sale->reference} sudah menerima pelunasan piutang di Buku Pembantu Piutang dan tidak dapat dibatalkan.");
+            }
+            // Nota lama booking DP (sebelum 2026-09-30) yang tidak punya link sub-ledger tetap dilindungi.
+            if ($sale->booking_id !== null || (! $linkedReceivable && (float) $sale->dp_applied > 0)) {
                 throw new PosRuleException("Nota {$sale->reference} memakai uang muka booking (fitur lama) dan tidak dapat dibatalkan. Koreksi lewat jurnal manual.");
             }
 
             $this->restoreStock($sale, $products, $user);
             $this->postReversal($sale, $reason);
+
+            if ($linkedReceivable && $linkedReceivable->status !== 'BATAL') {
+                $linkedReceivable->update([
+                    'status' => 'BATAL',
+                    'void_reason' => "Void nota POS {$sale->reference}: {$reason}",
+                    'voided_by' => $user->name,
+                    'voided_at' => now(),
+                ]);
+            }
 
             $sale->update([
                 'status' => 'VOID',
@@ -104,7 +118,7 @@ class SaleVoidService
 
     /**
      * Unit tanpa baris alokasi (HPP cadangan lama, atau alokasi terhapus impor Excel) kembali sebagai batch baru senilai
-     * HPP yang dulu dijurnal, sehingga Dr 1-2000 pada jurnal pembalik sama dengan nilai FIFO yang dipulihkan.
+     * HPP yang dulu dijurnal, sehingga Dr 1-104 pada jurnal pembalik sama dengan nilai FIFO yang dipulihkan.
      */
     private function restoreUnallocated(Sale $sale, SaleDetail $detail, Product $product): void
     {

@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Services\Accounting\ExpenseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ExpenseController extends Controller
 {
@@ -24,7 +25,7 @@ class ExpenseController extends Controller
             'category_id' => 'nullable|integer',
             'status' => 'nullable|in:ACTIVE,VOID',
             'start_date' => 'nullable|date_format:Y-m-d',
-            'end_date' => 'nullable|date_format:Y-m-d',
+            'end_date' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('start_date'), 'after_or_equal:start_date')],
             'per_page' => 'nullable|integer|min:1|max:500',
         ]);
 
@@ -62,7 +63,8 @@ class ExpenseController extends Controller
     public function show(int $id): JsonResponse
     {
         $expense = Expense::with('category')->findOrFail($id);
-        $journals = JournalEntry::whereIn('reference_type', ['EXPENSE', 'VOID_EXPENSE'])
+        $journals = JournalEntry::with(['items.account', 'reversal', 'reversalOf', 'creator'])
+            ->whereIn('reference_type', ['EXPENSE', 'VOID_EXPENSE'])
             ->whereIn('reference_id', [$expense->reference, 'VOID-'.$expense->reference])
             ->orderBy('id')->get()
             ->map(fn (JournalEntry $j) => $j->toApiArray())->values();

@@ -28,7 +28,7 @@ class InventoryValuationTest extends TestCase
             ->assertJsonPath('data.valuation.difference', 0)
             ->assertJsonPath('data.valuation.opening_posted', true);
         $j = collect($res->json('data.journal.lines'))->keyBy('account_code');
-        $this->assertEquals(abs($before['difference']), $j['3-1000']['credit'] + $j['3-1000']['debit']);
+        $this->assertEquals(abs($before['difference']), $j['3-101']['credit'] + $j['3-101']['debit']);
         $this->assertStringStartsWith(InventoryValueJournal::OPENING_PREFIX, $res->json('data.journal.reference_id'));
 
         // Selisih baru sesudah go-live tidak lagi dibukukan ke modal.
@@ -54,8 +54,8 @@ class InventoryValuationTest extends TestCase
         }, 'TEST_ADJUST', 'ADJ-1', 'Uji jurnal selisih');
 
         $lines = collect($out['journal']->toApiArray()['lines']);
-        $this->assertEquals(500000, $lines->where('account_code', '5-2000')->sum('debit'));
-        $this->assertEquals(1400000, $lines->where('account_code', '3-1000')->sum('credit'));
+        $this->assertEquals(500000, $lines->where('account_code', '5-102')->sum('debit'));
+        $this->assertEquals(1400000, $lines->where('account_code', '3-101')->sum('credit'));
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
 

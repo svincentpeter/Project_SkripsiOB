@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PosRuleException;
 use App\Models\Account;
 use App\Models\JournalEntry;
 
@@ -29,29 +30,45 @@ class JournalDraft
         return $this->lines === [];
     }
 
-    public function post(AccountingEngine $engine, string $referenceType, string $referenceId, string $description, ?string $date = null): JournalEntry
+    public function post(
+        AccountingEngine $engine,
+        string $referenceType,
+        string $referenceId,
+        string $description,
+        ?string $date = null,
+        ?int $reversalOfId = null,
+    ): JournalEntry {
+        return $engine->createEntry($referenceType, $referenceId, $description, $this->resolveItems(), $date, 3, $reversalOfId);
+    }
+
+    /**
+     * @return list<array{account_id: int, debit: float, credit: float, note: string}>
+     */
+    public function resolveItems(): array
     {
         $codes = array_unique(array_column($this->lines, 'code'));
         $accountIds = Account::whereIn('account_code', $codes)->pluck('id', 'account_code');
 
-        $items = array_map(function (array $line) use ($accountIds) {
+        return array_values(array_map(function (array $line) use ($accountIds) {
             if (! isset($accountIds[$line['code']])) {
                 throw new \RuntimeException("Akun {$line['code']} belum ada di bagan akun (COA).");
             }
 
             return [
-                'account_id' => $accountIds[$line['code']],
+                'account_id' => (int) $accountIds[$line['code']],
                 'debit' => $line['debit'],
                 'credit' => $line['credit'],
                 'note' => $line['note'],
             ];
-        }, $this->lines);
-
-        return $engine->createEntry($referenceType, $referenceId, $description, $items, $date, 3);
+        }, $this->lines));
     }
 
     private function add(string $code, float $debit, float $credit, string $note): self
     {
+        if ($debit < 0 || $credit < 0) {
+            throw new PosRuleException('Nominal baris jurnal tidak boleh negatif.');
+        }
+
         $debit = round($debit, 2);
         $credit = round($credit, 2);
         if ($debit > 0 || $credit > 0) {

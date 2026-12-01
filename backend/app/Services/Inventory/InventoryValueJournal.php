@@ -13,16 +13,16 @@ use App\Services\JournalDraft;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Menjaga saldo buku Persediaan (1-2000) sama dengan nilai FIFO fisik (Σ sisa × biaya batch).
+ * Menjaga saldo buku Persediaan (1-104) sama dengan nilai FIFO fisik (Σ sisa × biaya batch).
  *
  * Operasi di luar penjualan & pembelian (opname, rekonsiliasi, edit buku stok, stok awal produk baru)
  * dijalankan lewat record(): nilai FIFO per produk diukur sebelum dan sesudah, lalu selisihnya dijurnal.
  */
 class InventoryValueJournal
 {
-    public const INVENTORY = '1-2000';
-    public const OPENING_EQUITY = '3-1000';
-    public const OPNAME_VARIANCE = '5-2000';
+    public const INVENTORY = '1-104';
+    public const OPENING_EQUITY = '3-101';
+    public const OPNAME_VARIANCE = '5-102';
 
     /** Awalan reference_id jurnal saldo awal persediaan (produk baru memakai 'PRODUCT-…'). */
     public const OPENING_PREFIX = 'OPENING-INV-';
@@ -53,11 +53,11 @@ class InventoryValueJournal
 
     /**
      * Jalankan $operation lalu jurnal perubahan nilai persediaannya.
-     * Produk yang belum ada sebelum operasi dianggap saldo awal (Cr Modal 3-1000); produk lama → selisih opname (5-2000).
+     * Produk yang belum ada sebelum operasi dianggap saldo awal (Cr Modal 3-101); produk lama → selisih opname (5-102).
      *
      * Dengan $lockedProductIds (produk yang sudah dikunci pemanggil, mis. opname) hanya produk itu yang diukur, dengan
      * baca terkini (lockForUpdate): snapshot transaksi bisa lebih tua dari kunci produk, sehingga penjualan/penerimaan
-     * yang commit di antaranya akan terjurnal dua kali ke 5-2000.
+     * yang commit di antaranya akan terjurnal dua kali ke 5-102.
      *
      * @template T
      * @param  callable(): T  $operation
@@ -110,7 +110,7 @@ class InventoryValueJournal
     }
 
     /**
-     * Bukukan selisih antara nilai FIFO dan saldo buku 1-2000 sebagai saldo awal persediaan, satu kali saja:
+     * Bukukan selisih antara nilai FIFO dan saldo buku 1-104 sebagai saldo awal persediaan, satu kali saja:
      * selisih sesudahnya bukan modal pemilik dan harus ditelusuri (stock opname).
      */
     public function postOpeningBalance(?string $date = null): ?JournalEntry

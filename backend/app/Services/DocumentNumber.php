@@ -20,7 +20,11 @@ final class DocumentNumber
         $month = ($date !== null ? Carbon::parse($date) : now())->format('Ym');
         $monthPrefix = $prefix.'-'.$month.'-';
 
-        $last = $model::where($column, 'like', $monthPrefix.'%')
+        $query = $model::where($column, 'like', $monthPrefix.'%');
+        $wrapped = $query->getQuery()->getGrammar()->wrap($column);
+
+        $last = $query
+            ->orderByRaw("LENGTH({$wrapped}) DESC")
             ->orderBy($column, 'desc')
             ->lockForUpdate()
             ->value($column);

@@ -2,10 +2,14 @@
 
 namespace App\Http\Controllers\Api\v1;
 
+use App\Exceptions\PosRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
+use App\Models\ExpenseCategory;
+use App\Models\OpeningDraftItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -19,12 +23,12 @@ class AccountController extends Controller
      * Kode akun inti yang dipakai langsung oleh layanan otomatis (POS, FIFO, Kas/Bank, Aset Tetap, Tutup Buku).
      */
     public const SYSTEM_ACCOUNT_CODES = [
-        '1-1000', '1-1001', '1-1002', '1-1100', '1-2000', '1-3000', '1-3999',
-        '2-1000', '2-1100',
-        '3-1000', '3-2000', '3-3000',
-        '4-1000', '4-1001', '4-3000', '4-9000', '4-9100',
-        '5-1000', '5-2000',
-        '6-1009', '6-1010', '6-1011', '6-1012',
+        '1-101', '1-102', '1-103', '1-105', '1-104', '1-201', '1-202',
+        '2-101', '2-102',
+        '3-101', '3-102', '3-103',
+        '4-101', '4-102', '4-201', '4-901', '4-902',
+        '5-101', '5-102',
+        '6-109', '6-110', '6-111', '6-112',
     ];
 
     public function index(): JsonResponse
@@ -48,7 +52,7 @@ class AccountController extends Controller
                 'required',
                 'string',
                 'max:20',
-                'regex:/^[1-6]-\d{4}$/',
+                'regex:/^[1-6]-\d{3}$/',
                 'unique:accounts,account_code',
             ],
             'account_name' => 'required|string|max:150',
@@ -56,7 +60,7 @@ class AccountController extends Controller
             'normal_balance' => ['required', Rule::in(['DEBIT', 'CREDIT'])],
             'is_active' => 'nullable|boolean',
         ], [
-            'account_code.regex' => 'Format kode akun harus seperti 1-1010 atau 6-1020 (awalan 1–6 diikuti tanda hubung dan 4 digit angka).',
+            'account_code.regex' => 'Format kode akun harus seperti 1-110 atau 6-120 (awalan 1–6 diikuti tanda hubung dan 3 digit angka).',
             'account_code.unique' => 'Kode akun tersebut sudah digunakan.',
         ]);
 
@@ -82,63 +86,70 @@ class AccountController extends Controller
 
     public function update(Request $request, int $id): JsonResponse
     {
-        $account = Account::withCount('journalItems')->findOrFail($id);
-        $isSystem = self::isSystemAccount($account->account_code);
-        $hasJournals = (int) $account->journal_items_count > 0;
-
         $validated = $request->validate([
             'account_code' => [
                 'sometimes',
                 'required',
                 'string',
                 'max:20',
-                'regex:/^[1-6]-\d{4}$/',
-                Rule::unique('accounts', 'account_code')->ignore($account->id),
+                'regex:/^[1-6]-\d{3}$/',
+                Rule::unique('accounts', 'account_code')->ignore($id),
             ],
             'account_name' => 'sometimes|required|string|max:150',
             'account_type' => ['sometimes', 'required', Rule::in(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'])],
             'normal_balance' => ['sometimes', 'required', Rule::in(['DEBIT', 'CREDIT'])],
             'is_active' => 'sometimes|boolean',
         ], [
-            'account_code.regex' => 'Format kode akun harus seperti 1-1010 atau 6-1020.',
+            'account_code.regex' => 'Format kode akun harus seperti 1-110 atau 6-120.',
             'account_code.unique' => 'Kode akun tersebut sudah digunakan.',
         ]);
 
-        $nextCode = trim((string) ($validated['account_code'] ?? $account->account_code));
-        $nextType = (string) ($validated['account_type'] ?? $account->account_type);
-        $nextNormal = (string) ($validated['normal_balance'] ?? $account->normal_balance);
-        $nextActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $account->is_active;
+        $account = DB::transaction(function () use ($id, $validated) {
+            $account = Account::lockForUpdate()->findOrFail($id);
+            $journalCount = $account->journalItems()->count();
+            $isSystem = self::isSystemAccount($account->account_code);
+            $usedByExpenseCategory = ExpenseCategory::where('default_account_code', $account->account_code)->exists();
+            $usedByOpeningDraft = OpeningDraftItem::where('account_code', $account->account_code)->exists();
 
-        $structuralChanged = $nextCode !== $account->account_code
-            || $nextType !== $account->account_type
-            || $nextNormal !== $account->normal_balance;
+            $nextCode = trim((string) ($validated['account_code'] ?? $account->account_code));
+            $nextType = (string) ($validated['account_type'] ?? $account->account_type);
+            $nextNormal = (string) ($validated['normal_balance'] ?? $account->normal_balance);
+            $nextActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $account->is_active;
 
-        if ($isSystem && ($structuralChanged || ! $nextActive)) {
-            return response()->json([
-                'success' => false,
-                'message' => "Akun inti sistem ({$account->account_code}) tidak dapat dinonaktifkan atau diubah kode/jenis/saldo normalnya. Anda tetap dapat mengubah nama akun.",
-            ], 422);
-        }
+            $structuralChanged = $nextCode !== $account->account_code
+                || $nextType !== $account->account_type
+                || $nextNormal !== $account->normal_balance;
 
-        if ($hasJournals && $structuralChanged) {
-            return response()->json([
-                'success' => false,
-                'message' => "Akun {$account->account_code} sudah memiliki {$account->journal_items_count} baris jurnal sehingga kode, jenis, dan saldo normalnya tidak dapat diubah.",
-            ], 422);
-        }
+            if ($isSystem && ($structuralChanged || ! $nextActive)) {
+                throw new PosRuleException("Akun inti sistem ({$account->account_code}) tidak dapat dinonaktifkan atau diubah kode/jenis/saldo normalnya. Anda tetap dapat mengubah nama akun.");
+            }
 
-        if ($mismatch = self::validateCodePrefix($nextCode, $nextType)) {
-            return response()->json(['success' => false, 'message' => $mismatch], 422);
-        }
+            if ($usedByExpenseCategory && ($structuralChanged || ! $nextActive)) {
+                throw new PosRuleException("Akun {$account->account_code} digunakan sebagai akun default kategori beban sehingga tidak dapat dinonaktifkan atau diubah struktur/kodenya.");
+            }
 
-        $account->update([
-            'account_code' => $nextCode,
-            'account_name' => trim((string) ($validated['account_name'] ?? $account->account_name)),
-            'account_type' => $nextType,
-            'normal_balance' => $nextNormal,
-            'is_active' => $nextActive,
-        ]);
-        $account->loadCount('journalItems');
+            if ($usedByOpeningDraft && ($structuralChanged || ! $nextActive)) {
+                throw new PosRuleException("Akun {$account->account_code} masih dipakai pada draft saldo awal sehingga tidak dapat dinonaktifkan atau diubah struktur/kodenya.");
+            }
+
+            if ($journalCount > 0 && $structuralChanged) {
+                throw new PosRuleException("Akun {$account->account_code} sudah memiliki {$journalCount} baris jurnal sehingga kode, jenis, dan saldo normalnya tidak dapat diubah.");
+            }
+
+            if ($mismatch = self::validateCodePrefix($nextCode, $nextType)) {
+                throw new PosRuleException($mismatch);
+            }
+
+            $account->update([
+                'account_code' => $nextCode,
+                'account_name' => trim((string) ($validated['account_name'] ?? $account->account_name)),
+                'account_type' => $nextType,
+                'normal_balance' => $nextNormal,
+                'is_active' => $nextActive,
+            ]);
+
+            return $account->loadCount('journalItems');
+        }, 3);
 
         return response()->json([
             'success' => true,
@@ -149,24 +160,31 @@ class AccountController extends Controller
 
     public function destroy(int $id): JsonResponse
     {
-        $account = Account::withCount('journalItems')->findOrFail($id);
+        $code = DB::transaction(function () use ($id) {
+            $account = Account::lockForUpdate()->findOrFail($id);
 
-        if (self::isSystemAccount($account->account_code)) {
-            return response()->json([
-                'success' => false,
-                'message' => "Akun inti sistem ({$account->account_code}) tidak dapat dihapus.",
-            ], 422);
-        }
+            if (self::isSystemAccount($account->account_code)) {
+                throw new PosRuleException("Akun inti sistem ({$account->account_code}) tidak dapat dihapus.");
+            }
 
-        if ((int) $account->journal_items_count > 0) {
-            return response()->json([
-                'success' => false,
-                'message' => "Akun {$account->account_code} sudah dipakai pada {$account->journal_items_count} baris jurnal. Nonaktifkan akun alih-alih menghapusnya.",
-            ], 422);
-        }
+            if (ExpenseCategory::where('default_account_code', $account->account_code)->exists()) {
+                throw new PosRuleException("Akun {$account->account_code} masih digunakan sebagai akun default kategori beban dan tidak dapat dihapus.");
+            }
 
-        $code = $account->account_code;
-        $account->delete();
+            if (OpeningDraftItem::where('account_code', $account->account_code)->exists()) {
+                throw new PosRuleException("Akun {$account->account_code} masih dipakai pada draft saldo awal dan tidak dapat dihapus.");
+            }
+
+            $journalCount = $account->journalItems()->count();
+            if ($journalCount > 0) {
+                throw new PosRuleException("Akun {$account->account_code} sudah dipakai pada {$journalCount} baris jurnal. Nonaktifkan akun alih-alih menghapusnya.");
+            }
+
+            $code = $account->account_code;
+            $account->delete();
+
+            return $code;
+        }, 3);
 
         return response()->json([
             'success' => true,
@@ -197,11 +215,11 @@ class AccountController extends Controller
         }
 
         $expected = match ($type) {
-            'ASSET' => '1-xxxx (Aset)',
-            'LIABILITY' => '2-xxxx (Kewajiban)',
-            'EQUITY' => '3-xxxx (Ekuitas)',
-            'REVENUE' => '4-xxxx (Pendapatan)',
-            'EXPENSE' => '5-xxxx (HPP) atau 6-xxxx (Beban)',
+            'ASSET' => '1-xxx (Aset)',
+            'LIABILITY' => '2-xxx (Kewajiban)',
+            'EQUITY' => '3-xxx (Ekuitas)',
+            'REVENUE' => '4-xxx (Pendapatan)',
+            'EXPENSE' => '5-xxx (HPP) atau 6-xxx (Beban)',
             default => '',
         };
 

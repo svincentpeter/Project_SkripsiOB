@@ -16,6 +16,7 @@ class ProductBatch extends Model
     protected $fillable = [
         'product_id',
         'purchase_id',
+        'opening_reference',
         'batch_code',
         'source_name',
         'purchase_date',

@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Rekonsiliasi Bank BCA (1-1001): mutasi rekening koran dicocokkan 1:1 dengan baris jurnal bank (mutasi gabungan
+ * Rekonsiliasi Bank BCA (1-102): mutasi rekening koran dicocokkan 1:1 dengan baris jurnal bank (mutasi gabungan
  * dipecah menjadi baris anak, lihat match()).
  * Saldo rekening koran + setoran dalam perjalanan − pembayaran belum dikliring
  *   = saldo buku + penerimaan bank belum dicatat − pengeluaran bank belum dicatat.
@@ -25,9 +25,9 @@ use Illuminate\Support\Facades\DB;
  */
 class BankReconciliationService
 {
-    public const BANK = '1-1001';
-    public const CHARGE_ACCOUNT = '6-1012';
-    public const INTEREST_ACCOUNT = '4-3000';
+    public const BANK = '1-102';
+    public const CHARGE_ACCOUNT = '6-112';
+    public const INTEREST_ACCOUNT = '4-201';
     public const REFERENCE_TYPE = 'BANK_RECON_ADJUSTMENT';
 
     private const MAX_ROWS = 1000;
@@ -219,13 +219,13 @@ class BankReconciliationService
         }, self::ATTEMPTS);
     }
 
-    /** Baris jurnal (sudah dikunci pemanggil) boleh dicocokkan: akun 1-1001, POSTED, bukan saldo awal, belum terpakai. */
+    /** Baris jurnal (sudah dikunci pemanggil) boleh dicocokkan: akun 1-102, POSTED, bukan saldo awal, belum terpakai. */
     private function assertMatchable(JournalItem $item): void
     {
         if ($item->account?->account_code !== self::BANK || $item->journalEntry?->status !== 'POSTED') {
-            throw new PosRuleException('Hanya baris jurnal akun Bank BCA (1-1001) yang dapat dicocokkan.');
+            throw new PosRuleException('Hanya baris jurnal akun Bank BCA (1-102) yang dapat dicocokkan.');
         }
-        if ($item->journalEntry->reference_type === OpeningBalanceService::REFERENCE_TYPE) {
+        if (in_array($item->journalEntry->reference_type, OpeningBalanceService::OPENING_TYPES, true)) {
             throw new PosRuleException('Jurnal saldo awal akun bukan mutasi bank dan tidak dapat dicocokkan.');
         }
         if ($this->itemTaken($item->id)) {
@@ -277,7 +277,7 @@ class BankReconciliationService
     public function postAdjustment(int $lineId): JournalEntry
     {
         return DB::transaction(function () use ($lineId) {
-            // Urutan kunci seperti AJP: S 3-2000 sebelum kunci nomor JRN, sehingga jurnal ini tidak bisa masuk ke
+            // Urutan kunci seperti AJP: S 3-102 sebelum kunci nomor JRN, sehingga jurnal ini tidak bisa masuk ke
             // bulan yang sedang ditutup (tutup buku memegang X baris ini sepanjang transaksinya).
             Account::where('account_code', PeriodClosingService::RETAINED_EARNINGS)->sharedLock()->first();
             $lock = PeriodLock::lockDate(locking: true);
@@ -418,7 +418,7 @@ class BankReconciliationService
     }
 
     /**
-     * Baris jurnal 1-1001 yang belum dicocokkan (tanpa jurnal saldo awal akun). Dengan $clearedBy, baris yang
+     * Baris jurnal 1-102 yang belum dicocokkan (tanpa jurnal saldo awal akun). Dengan $clearedBy, baris yang
      * dicocokkan dengan mutasi bertanggal setelah $clearedBy tetap dihitung belum cocok (laporan per akhir bulan);
      * tanpa itu (pencocokan otomatis) setiap baris yang sudah dicocokkan disingkirkan.
      */
@@ -430,7 +430,7 @@ class BankReconciliationService
             ->join('journal_entries as e', 'e.id', '=', 'journal_items.journal_entry_id')
             ->where('journal_items.account_id', $bankId)
             ->where('e.status', 'POSTED')
-            ->where('e.reference_type', '!=', OpeningBalanceService::REFERENCE_TYPE)
+            ->where(fn ($q) => $q->whereNull('e.reference_type')->orWhereNotIn('e.reference_type', OpeningBalanceService::OPENING_TYPES))
             ->whereBetween('e.entry_date', [$from, $to])
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('bank_statement_lines as b')
                 ->whereColumn('b.journal_item_id', 'journal_items.id')

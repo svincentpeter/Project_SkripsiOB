@@ -47,8 +47,8 @@ class GoodsReceiptTest extends TestCase
         $this->assertMatchesRegularExpression('/^GR-202609-\d{4}$/', $res->json('data.purchase.purchase_number'));
         $this->assertSame(6, $product->fresh()->product_quantity);
         $j = $this->journalByAccount($res->json('data.purchase.purchase_number'), 'PURCHASE');
-        $this->assertEquals(2000000, $j['1-2000']['debit']);
-        $this->assertEquals(2000000, $j['1-1000']['credit']);
+        $this->assertEquals(2000000, $j['1-104']['debit']);
+        $this->assertEquals(2000000, $j['1-101']['credit']);
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
 
@@ -62,7 +62,7 @@ class GoodsReceiptTest extends TestCase
             ->assertJsonPath('data.purchase.supplier_name', $supplier->supplier_name);
 
         $j = $this->journalByAccount($res->json('data.purchase.purchase_number'), 'PURCHASE');
-        $this->assertEquals(2000000, $j['2-1000']['credit']);
+        $this->assertEquals(2000000, $j['2-101']['credit']);
 
         $this->getJson('/api/v1/purchases?status=open')->assertOk()
             ->assertJsonFragment(['purchase_number' => $res->json('data.purchase.purchase_number'), 'remaining_amount' => 2000000]);
@@ -75,17 +75,17 @@ class GoodsReceiptTest extends TestCase
         $supplier = $this->supplier();
         $id = $this->restock($this->makeProduct(), ['supplier_id' => $supplier->id, 'payment_method' => 'TEMPO'])->json('data.purchase.id');
 
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 2000001, 'account_code' => '1-1001'])->assertStatus(422);
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 2000001, 'account_code' => '1-102'])->assertStatus(422);
 
-        $res = $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 500000, 'account_code' => '1-1000'])
+        $res = $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 500000, 'account_code' => '1-101'])
             ->assertCreated()->assertJsonPath('data.purchase.status', 'SEBAGIAN');
         $lines = collect($res->json('data.journal.lines'));
-        $this->assertEquals(500000, $lines->firstWhere('account_code', '2-1000')['debit']);
-        $this->assertEquals(500000, $lines->firstWhere('account_code', '1-1000')['credit']);
+        $this->assertEquals(500000, $lines->firstWhere('account_code', '2-101')['debit']);
+        $this->assertEquals(500000, $lines->firstWhere('account_code', '1-101')['credit']);
 
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1500000, 'account_code' => '1-1001'])
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1500000, 'account_code' => '1-102'])
             ->assertCreated()->assertJsonPath('data.purchase.status', 'LUNAS');
-        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1, 'account_code' => '1-1001'])->assertStatus(422);
+        $this->postJson("/api/v1/purchases/{$id}/payments", ['amount' => 1, 'account_code' => '1-102'])->assertStatus(422);
     }
 
     public function test_supplier_payment_is_allocated_to_oldest_due_invoice(): void
@@ -160,8 +160,8 @@ class GoodsReceiptTest extends TestCase
 
         $number = $res->json('data.purchase.purchase_number');
         $j = $this->journalByAccount($number, 'PURCHASE');
-        $this->assertEquals(100000, $j['1-2000']['debit']);
-        $this->assertEquals(100000, $j['2-1000']['credit']);
+        $this->assertEquals(100000, $j['1-104']['debit']);
+        $this->assertEquals(100000, $j['2-101']['credit']);
 
         $batches = ProductBatch::where('purchase_id', $res->json('data.purchase.id'))->orderBy('id')->get();
         $this->assertSame(3, (int) $batches->sum('initial_qty'));
@@ -194,7 +194,7 @@ class GoodsReceiptTest extends TestCase
 
         $this->assertSame(1, ProductBatch::where('purchase_id', $res->json('data.purchase.id'))->count());
         $j = $this->journalByAccount($res->json('data.purchase.purchase_number'), 'PURCHASE');
-        $this->assertEquals(99999.99, $j['1-1000']['credit']);
+        $this->assertEquals(99999.99, $j['1-101']['credit']);
     }
 
     public function test_permissions(): void
@@ -206,6 +206,6 @@ class GoodsReceiptTest extends TestCase
         $this->actingAsRole('GUDANG');
         $this->restock($product, ['source_name' => 'X', 'payment_method' => 'TUNAI'])->assertCreated();
         $this->getJson('/api/v1/purchases')->assertOk();
-        $this->postJson('/api/v1/purchases/1/payments', ['amount' => 1, 'account_code' => '1-1000'])->assertForbidden();
+        $this->postJson('/api/v1/purchases/1/payments', ['amount' => 1, 'account_code' => '1-101'])->assertForbidden();
     }
 }

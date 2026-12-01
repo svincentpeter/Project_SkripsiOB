@@ -42,8 +42,8 @@ class ProductMasterTest extends TestCase
         $this->assertNotEmpty($res->json('data.product_code'));
         $this->assertStringStartsWith('899', $res->json('data.barcode'));
         $lines = collect($res->json('journal.lines'));
-        $this->assertEquals(3000000, $lines->firstWhere('account_code', '1-2000')['debit']);
-        $this->assertEquals(3000000, $lines->firstWhere('account_code', '3-1000')['credit']);
+        $this->assertEquals(3000000, $lines->firstWhere('account_code', '1-104')['debit']);
+        $this->assertEquals(3000000, $lines->firstWhere('account_code', '3-101')['credit']);
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
 

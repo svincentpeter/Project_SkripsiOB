@@ -49,30 +49,30 @@ class CalkReportTest extends TestCase
 
     public function test_notes_agree_with_the_ledger_at_period_end(): void
     {
-        $this->postJournal('2019-06-03', [['1-1001', 5000000, 0], ['3-1000', 0, 5000000]]);
-        $this->postJournal('2019-06-04', [['1-1100', 1200000, 0], ['1-1001', 0, 1200000]]);
-        $this->postJournal('2019-06-30', [['6-1001', 300000, 0], ['2-1100', 0, 300000]]);
+        $this->postJournal('2019-06-03', [['1-102', 5000000, 0], ['3-101', 0, 5000000]]);
+        $this->postJournal('2019-06-04', [['1-105', 1200000, 0], ['1-102', 0, 1200000]]);
+        $this->postJournal('2019-06-30', [['6-102', 300000, 0], ['2-102', 0, 300000]]);
 
         $purchase = Purchase::create([
             'purchase_number' => 'GR-CALK-'.uniqid(), 'supplier_name' => 'PT Uji Ban', 'purchase_date' => '2019-06-05',
             'payment_method' => 'TEMPO', 'total_amount' => 1000000, 'paid_amount' => 400000, 'status' => 'SEBAGIAN',
         ]);
-        $this->postJournal('2019-06-05', [['1-2000', 1000000, 0], ['2-1000', 0, 1000000]]);
-        PurchasePayment::create(['purchase_id' => $purchase->id, 'payment_date' => '2019-06-20', 'amount' => 400000, 'account_code' => '1-1001']);
-        $this->postJournal('2019-06-20', [['2-1000', 400000, 0], ['1-1001', 0, 400000]]);
+        $this->postJournal('2019-06-05', [['1-104', 1000000, 0], ['2-101', 0, 1000000]]);
+        PurchasePayment::create(['purchase_id' => $purchase->id, 'payment_date' => '2019-06-20', 'amount' => 400000, 'account_code' => '1-102']);
+        $this->postJournal('2019-06-20', [['2-101', 400000, 0], ['1-102', 0, 400000]]);
         // Pembayaran sesudah akhir periode tidak mengurangi hutang per 30 Juni.
-        PurchasePayment::create(['purchase_id' => $purchase->id, 'payment_date' => '2019-07-02', 'amount' => 100000, 'account_code' => '1-1001']);
+        PurchasePayment::create(['purchase_id' => $purchase->id, 'payment_date' => '2019-07-02', 'amount' => 100000, 'account_code' => '1-102']);
 
         $notes = $this->getJson(self::URL.'?period=2019-06')->assertOk()->json('data.notes');
 
         $cash = CashFlowReport::cashBalances('2019-06-30');
-        $this->assertEquals(round($cash['1-1000'] + $cash['1-1001'], 2), $notes['cash_and_bank']['total']);
-        $this->assertSame(['1-1000', '1-1001'], array_column($notes['cash_and_bank']['lines'], 'code'));
+        $this->assertEquals(round($cash['1-101'] + $cash['1-102'], 2), $notes['cash_and_bank']['total']);
+        $this->assertSame(['1-101', '1-102'], array_column($notes['cash_and_bank']['lines'], 'code'));
 
         $sheet = app(FinancialReportService::class)->balanceSheet('2019-06-30');
         $this->assertEquals($sheet['equity']['total'], $notes['equity']['total']);
-        $prepaid = collect($sheet['current_assets']['lines'])->firstWhere('code', '1-1100')['amount'];
-        $accrued = collect($sheet['liabilities']['lines'])->firstWhere('code', '2-1100')['amount'];
+        $prepaid = collect($sheet['current_assets']['lines'])->firstWhere('code', '1-105')['amount'];
+        $accrued = collect($sheet['liabilities']['lines'])->firstWhere('code', '2-102')['amount'];
         $this->assertEquals($prepaid, $notes['prepaid_expenses']['balance']);
         $this->assertEquals($accrued, $notes['accrued_expenses']['balance']);
 
@@ -81,10 +81,10 @@ class CalkReportTest extends TestCase
         foreach ($notes['cash_and_bank']['lines'] as $cashLine) {
             $this->assertEquals($line('current_assets', $cashLine['code']), $cashLine['amount']);
         }
-        $this->assertEquals($line('current_assets', '1-2000'), $notes['inventory']['ledger_balance']);
-        $this->assertEquals($line('fixed_assets', '1-3000'), $notes['fixed_assets']['ledger_cost']);
-        $this->assertEquals(-$line('fixed_assets', '1-3999'), $notes['fixed_assets']['ledger_accumulated']);
-        $this->assertEquals($line('liabilities', '2-1000'), $notes['payables']['ledger_balance']);
+        $this->assertEquals($line('current_assets', '1-104'), $notes['inventory']['ledger_balance']);
+        $this->assertEquals($line('fixed_assets', '1-201'), $notes['fixed_assets']['ledger_cost']);
+        $this->assertEquals(-$line('fixed_assets', '1-202'), $notes['fixed_assets']['ledger_accumulated']);
+        $this->assertEquals($line('liabilities', '2-101'), $notes['payables']['ledger_balance']);
         $this->assertEquals($sheet['equity']['lines'], $notes['equity']['lines']);
 
         $supplier = collect($notes['payables']['suppliers'])->firstWhere('supplier_name', 'PT Uji Ban');
@@ -101,7 +101,7 @@ class CalkReportTest extends TestCase
             'purchase_number' => 'GR-CALK-'.uniqid(), 'supplier_name' => $supplier, 'purchase_date' => $date,
             'payment_method' => 'TEMPO', 'total_amount' => $total, 'paid_amount' => 0, 'status' => 'BELUM_LUNAS',
         ]);
-        $this->postJournal($date, [['1-2000', $total, 0], ['2-1000', 0, $total]]);
+        $this->postJournal($date, [['1-104', $total, 0], ['2-101', 0, $total]]);
 
         return $purchase;
     }
@@ -113,7 +113,7 @@ class CalkReportTest extends TestCase
             'reference' => 'RTB-CALK-'.uniqid(), 'purchase_id' => $purchase->id, 'kind' => $kind, 'return_date' => $date,
             'reason' => 'uji', 'quantity' => 1, 'total_amount' => $payable, 'payable_amount' => $payable,
         ]);
-        $this->postJournal($date, [['2-1000', $payable, 0], ['1-2000', 0, $payable]]);
+        $this->postJournal($date, [['2-101', $payable, 0], ['1-104', 0, $payable]]);
     }
 
     public function test_payables_net_returns_and_cancellations_dated_within_the_period(): void
@@ -188,7 +188,7 @@ class CalkReportTest extends TestCase
         $this->assertSame('Peralatan & Mesin Bengkel', $asset['category']);
         $this->assertEquals(100000, $note['depreciation_expense']);
         $opex = app(FinancialReportService::class)->incomeStatement('2019-06-01', '2019-06-30')['operating_expenses']['lines'];
-        $this->assertEquals(collect($opex)->firstWhere('code', '6-1011')['amount'], $note['depreciation_expense']);
+        $this->assertEquals(collect($opex)->firstWhere('code', '6-111')['amount'], $note['depreciation_expense']);
 
         $this->getJson(self::URL.'?period=2019-05')->assertOk()->assertJsonPath('data.notes.fixed_assets.assets', []);
     }

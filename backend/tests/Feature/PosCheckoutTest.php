@@ -48,11 +48,11 @@ class PosCheckoutTest extends TestCase
         $this->assertSame(0, $product->batches()->orderBy('purchase_date')->first()->remaining_qty);
 
         $j = $this->journalByAccount($res->json('data.reference'));
-        $this->assertEquals(1800000, $j['1-1000']['debit']);
-        $this->assertEquals(200000, $j['4-9000']['debit']);
-        $this->assertEquals(2000000, $j['4-1000']['credit']);
-        $this->assertEquals(1100000, $j['5-1000']['debit']);
-        $this->assertEquals(1100000, $j['1-2000']['credit']);
+        $this->assertEquals(1800000, $j['1-101']['debit']);
+        $this->assertEquals(200000, $j['4-901']['debit']);
+        $this->assertEquals(2000000, $j['4-101']['credit']);
+        $this->assertEquals(1100000, $j['5-101']['debit']);
+        $this->assertEquals(1100000, $j['1-104']['credit']);
     }
 
     public function test_qris_fee_is_booked_as_mdr_expense(): void
@@ -69,8 +69,8 @@ class PosCheckoutTest extends TestCase
             ->assertJsonPath('data.payments.0.fee_percentage', 0.7)
             ->assertJsonPath('data.payments.0.provider_name', $provider->provider_name);
         $j = $this->journalByAccount($res->json('data.reference'));
-        $this->assertEquals(993000, $j['1-1001']['debit']);
-        $this->assertEquals(7000, $j['6-1009']['debit']);
+        $this->assertEquals(993000, $j['1-102']['debit']);
+        $this->assertEquals(7000, $j['6-109']['debit']);
     }
 
     public function test_qris_fee_follows_the_server_provider_threshold(): void
@@ -84,8 +84,8 @@ class PosCheckoutTest extends TestCase
 
         $res->assertJsonPath('data.fee_amount', 0)->assertJsonPath('data.payments.0.fee_percentage', 0);
         $j = $this->journalByAccount($res->json('data.reference'));
-        $this->assertEquals(400000, $j['1-1001']['debit']);
-        $this->assertArrayNotHasKey('6-1009', $j);
+        $this->assertEquals(400000, $j['1-102']['debit']);
+        $this->assertArrayNotHasKey('6-109', $j);
     }
 
     public function test_client_fee_percentage_is_rejected(): void
@@ -127,8 +127,8 @@ class PosCheckoutTest extends TestCase
 
         $res->assertJsonPath('data.payment_provider', $bank->provider_name)->assertJsonPath('data.fee_amount', 0);
         $j = $this->journalByAccount($res->json('data.reference'));
-        $this->assertEquals(1000000, $j['1-1001']['debit']);
-        $this->assertArrayNotHasKey('6-1009', $j);
+        $this->assertEquals(1000000, $j['1-102']['debit']);
+        $this->assertArrayNotHasKey('6-109', $j);
     }
 
     public function test_qris_reference_must_be_settled(): void
@@ -242,13 +242,13 @@ class PosCheckoutTest extends TestCase
             ->assertJsonMissingPath('data.payments.1.surcharge_amount');
 
         $j = $this->journalByAccount($res->json('data.reference'));
-        $this->assertEquals(400000, $j['1-1000']['debit']);
-        $this->assertEquals(597000, $j['1-1001']['debit']);
-        $this->assertEquals(3000, $j['6-1009']['debit']);
-        $this->assertEquals(1000000, $j['4-1000']['credit']);
-        $this->assertArrayNotHasKey('4-2000', $j);
-        $this->assertArrayNotHasKey('1-1002', $j);
-        $this->assertArrayNotHasKey('2-1004', $j);
+        $this->assertEquals(400000, $j['1-101']['debit']);
+        $this->assertEquals(597000, $j['1-102']['debit']);
+        $this->assertEquals(3000, $j['6-109']['debit']);
+        $this->assertEquals(1000000, $j['4-101']['credit']);
+        $this->assertArrayNotHasKey('4-103', $j);
+        $this->assertArrayNotHasKey('1-103', $j);
+        $this->assertArrayNotHasKey('2-103', $j);
     }
 
     public function test_bon_checkout_is_rejected(): void
@@ -306,9 +306,9 @@ class PosCheckoutTest extends TestCase
             ->assertJsonPath('data.total_profit', 250000);
 
         $j = $this->journalByAccount($res->json('data.reference'));
-        $this->assertEquals(250000, $j['4-1001']['credit']);
-        $this->assertArrayNotHasKey('4-1000', $j);
-        $this->assertArrayNotHasKey('5-1000', $j, 'Jasa manual tidak punya HPP');
+        $this->assertEquals(250000, $j['4-102']['credit']);
+        $this->assertArrayNotHasKey('4-101', $j);
+        $this->assertArrayNotHasKey('5-101', $j, 'Jasa manual tidak punya HPP');
     }
 
     public function test_zero_value_nota_is_saved_without_journal_and_can_be_voided(): void
@@ -381,7 +381,7 @@ class PosCheckoutTest extends TestCase
         $this->assertArrayNotHasKey('tax_amount', $res->json('data'));
         $j = $this->journalByAccount($res->json('data.reference'));
         $this->assertArrayNotHasKey('2-1003', $j);
-        $this->assertEquals(1000000, $j['1-1001']['debit']);
+        $this->assertEquals(1000000, $j['1-102']['debit']);
     }
 
     public function test_insufficient_stock_is_rejected_without_side_effects(): void

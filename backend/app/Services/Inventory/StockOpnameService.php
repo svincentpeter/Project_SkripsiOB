@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Stock opname fisik: kekurangan dipotong dari batch FIFO tertua, kelebihan menjadi batch baru
- * berbiaya batch terakhir. Selisih nilai dijurnal ke 5-2000 Selisih Persediaan.
+ * berbiaya batch terakhir. Selisih nilai dijurnal ke 5-102 Selisih Persediaan.
  */
 class StockOpnameService
 {

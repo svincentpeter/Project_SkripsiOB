@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ManualJournalService
 {
-    /** 1-3000/1-3999 hanya berubah lewat register aset tetap (perolehan, pembatalan, penyusutan) atau saldo awal akun. */
-    public const CONTROL_ACCOUNTS = ['1-1002', '1-2000', '2-1000', '2-1004', '1-3000', '1-3999'];
+    /** 1-201/1-202 hanya berubah lewat register aset tetap (perolehan, pembatalan, penyusutan) atau saldo awal akun. */
+    public const CONTROL_ACCOUNTS = ['1-103', '1-104', '2-101', '2-103', '1-201', '1-202'];
 
     public function __construct(private readonly AccountingEngine $engine)
     {
@@ -39,7 +39,7 @@ class ManualJournalService
             $reference = DocumentNumber::next(JournalEntry::class, 'reference_id', 'MEMO', $data['date']);
 
             return $draft->post($this->engine, JournalEntry::MANUAL, $reference, $data['description'], $data['date']);
-        }, 3); // korban deadlock/lock-wait (JRN ↔ FK S 3-2000 dengan tutup/buka buku) diulang; closure hanya menulis DB
+        }, 3); // korban deadlock/lock-wait (JRN ↔ FK S 3-102 dengan tutup/buka buku) diulang; closure hanya menulis DB
     }
 
     public function reverse(JournalEntry $entry, string $reason): JournalEntry

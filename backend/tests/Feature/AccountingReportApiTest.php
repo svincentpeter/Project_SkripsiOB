@@ -18,7 +18,7 @@ class AccountingReportApiTest extends TestCase
 
     public function test_can_fetch_general_ledger(): void
     {
-        $this->getJson('/api/v1/accounting/general-ledger?account_code=1-1000')
+        $this->getJson('/api/v1/accounting/general-ledger?account_code=1-101')
             ->assertOk()
             ->assertJsonStructure(['data' => ['account', 'opening_balance', 'total_debit', 'total_credit', 'ending_balance', 'mutations']]);
     }

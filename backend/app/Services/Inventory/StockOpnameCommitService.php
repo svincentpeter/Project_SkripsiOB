@@ -55,7 +55,7 @@ class StockOpnameCommitService
             'snapshot_path' => $snapshotPath,
         ];
 
-        // Perubahan nilai persediaan dijurnal: produk lama → selisih opname (5-2000), produk baru → saldo awal (3-1000).
+        // Perubahan nilai persediaan dijurnal: produk lama → selisih opname (5-102), produk baru → saldo awal (3-101).
         $journal = app(InventoryValueJournal::class)->record(function () use ($products, $onlyKeys, $effectiveDate, $branchId, $userId, $period, &$result) {
             $touchedIds = [];
             $batchCode = 'OPNAME-'.$effectiveDate->format('Ym');

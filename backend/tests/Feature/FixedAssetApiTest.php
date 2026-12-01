@@ -64,8 +64,8 @@ class FixedAssetApiTest extends TestCase
 
         $this->assertStringStartsWith('AT-201901-', $res->json('data.asset.code'));
         $journal = $res->json('data.journals.0');
-        $this->assertEquals(12000000, $this->line($journal, '1-3000')['debit']);
-        $this->assertEquals(12000000, $this->line($journal, '1-1000')['credit']);
+        $this->assertEquals(12000000, $this->line($journal, '1-201')['debit']);
+        $this->assertEquals(12000000, $this->line($journal, '1-101')['credit']);
         $this->assertSame($journal['entry_number'], $res->json('data.asset.journal_entry_number'));
     }
 
@@ -73,7 +73,7 @@ class FixedAssetApiTest extends TestCase
     {
         $journal = $this->postJson(self::URL, $this->payload(['funding' => 'TRANSFER']))->assertCreated()->json('data.journals.0');
 
-        $this->assertEquals(12000000, $this->line($journal, '1-1001')['credit']);
+        $this->assertEquals(12000000, $this->line($journal, '1-102')['credit']);
     }
 
     public function test_opening_asset_posts_no_journal_and_keeps_prior_accumulation(): void
@@ -131,8 +131,8 @@ class FixedAssetApiTest extends TestCase
             ->assertJsonPath('data.journals.0.entry_date', now()->toDateString());
 
         $journal = $res->json('data.journals.0');
-        $this->assertEquals(12000000, $this->line($journal, '1-1000')['debit']);
-        $this->assertEquals(12000000, $this->line($journal, '1-3000')['credit']);
+        $this->assertEquals(12000000, $this->line($journal, '1-101')['debit']);
+        $this->assertEquals(12000000, $this->line($journal, '1-201')['credit']);
 
         $this->postJson(self::URL."/{$id}/void", ['reason' => 'lagi'])->assertStatus(422);
         $this->postJson(self::URL."/{$id}/void", [])
@@ -159,13 +159,13 @@ class FixedAssetApiTest extends TestCase
 
         $journal = $created['journals'][0];
         $this->assertSame($journal['entry_number'], $created['asset']['journal_entry_number']);
-        $this->assertEquals(10000000, $this->line($journal, '1-3000')['debit']);
-        $this->assertEquals(3000000, $this->line($journal, '1-3999')['credit']);
-        $this->assertEquals(7000000, $this->line($journal, '3-1000')['credit']);
-        $this->assertNull(collect($journal['lines'])->first(fn ($l) => in_array($l['account_code'], ['1-1000', '1-1001'], true)));
+        $this->assertEquals(10000000, $this->line($journal, '1-201')['debit']);
+        $this->assertEquals(3000000, $this->line($journal, '1-202')['credit']);
+        $this->assertEquals(7000000, $this->line($journal, '3-101')['credit']);
+        $this->assertNull(collect($journal['lines'])->first(fn ($l) => in_array($l['account_code'], ['1-101', '1-102'], true)));
         $this->assertEquals([10000000, -3000000], [
-            round($this->ledger()['1-3000'] - $before['1-3000'], 2),
-            round($this->ledger()['1-3999'] - $before['1-3999'], 2),
+            round($this->ledger()['1-201'] - $before['1-201'], 2),
+            round($this->ledger()['1-202'] - $before['1-202'], 2),
         ]);
         $summary = $this->getJson(self::URL)->json('data.summary');
         $this->assertEquals([$diff['difference_cost'], $diff['difference_accumulated']], [$summary['difference_cost'], $summary['difference_accumulated']]);
@@ -173,7 +173,7 @@ class FixedAssetApiTest extends TestCase
         $this->postJson(self::URL."/{$created['asset']['id']}/void", ['reason' => 'Salah input', 'correct_ledger' => true])->assertStatus(422);
         $this->postJson(self::URL."/{$created['asset']['id']}/void", ['reason' => 'Salah input'])
             ->assertOk()->assertJsonPath('data.journals.0.reversal_of', $journal['entry_number']);
-        $this->assertEquals([$before['1-3000'], $before['1-3999']], [$this->ledger()['1-3000'], $this->ledger()['1-3999']]);
+        $this->assertEquals([$before['1-201'], $before['1-202']], [$this->ledger()['1-201'], $this->ledger()['1-202']]);
     }
 
     public function test_voiding_an_opening_asset_can_correct_the_ledger(): void
@@ -187,23 +187,23 @@ class FixedAssetApiTest extends TestCase
             ->assertJsonPath('data.journals.0.reference_type', 'FIXED_ASSET_VOID')
             ->assertJsonPath('data.journals.0.entry_date', now()->toDateString())
             ->json('data.journals.0');
-        $this->assertEquals(7000000, $this->line($journal, '3-1000')['debit']);
-        $this->assertEquals(3000000, $this->line($journal, '1-3999')['debit']);
-        $this->assertEquals(10000000, $this->line($journal, '1-3000')['credit']);
+        $this->assertEquals(7000000, $this->line($journal, '3-101')['debit']);
+        $this->assertEquals(3000000, $this->line($journal, '1-202')['debit']);
+        $this->assertEquals(10000000, $this->line($journal, '1-201')['credit']);
 
         // Register dan buku besar turun bersama, jadi selisih register − buku besar tidak berubah.
         $summary = $this->getJson(self::URL)->json('data.summary');
         $this->assertEquals([$diff['difference_cost'], $diff['difference_accumulated']], [$summary['difference_cost'], $summary['difference_accumulated']]);
-        $this->assertEquals([round($before['1-3000'] - 10000000, 2), round($before['1-3999'] + 3000000, 2)], [$this->ledger()['1-3000'], $this->ledger()['1-3999']]);
+        $this->assertEquals([round($before['1-201'] - 10000000, 2), round($before['1-202'] + 3000000, 2)], [$this->ledger()['1-201'], $this->ledger()['1-202']]);
     }
 
-    /** Saldo 1-3000, 1-3999 dan 6-1011 dari sisi debit, seluruh waktu atau dalam satu bulan. */
+    /** Saldo 1-201, 1-202 dan 6-111 dari sisi debit, seluruh waktu atau dalam satu bulan. */
     private function ledger(?string $period = null): array
     {
         $range = $period === null ? [null, null] : [$period.'-01', DepreciationService::endOf($period)];
         $balances = LedgerBalances::forRange(...$range)->keyBy(fn ($b) => $b->account->account_code);
 
-        return array_map(fn (string $code) => $balances[$code]->signed('DEBIT'), ['1-3000' => '1-3000', '1-3999' => '1-3999', '6-1011' => '6-1011']);
+        return array_map(fn (string $code) => $balances[$code]->signed('DEBIT'), ['1-201' => '1-201', '1-202' => '1-202', '6-111' => '6-111']);
     }
 
     private function calkFixedAssets(string $period): array
@@ -233,12 +233,12 @@ class FixedAssetApiTest extends TestCase
         return $periods;
     }
 
-    /** Tunai (S 1-1000) dan riwayat 25 bulan: catatan baris tidak memuat daftar periode, jadi tidak melewati varchar(255). */
+    /** Tunai (S 1-101) dan riwayat 25 bulan: catatan baris tidak memuat daftar periode, jadi tidak melewati varchar(255). */
     public function test_void_of_a_depreciated_asset_reverses_each_month_in_its_own_month(): void
     {
         $months = 25;
         $before = $this->ledger();
-        $beforeMonth = collect(self::periods('2019-01', $months))->mapWithKeys(fn ($p) => [$p => $this->ledger($p)['6-1011']]);
+        $beforeMonth = collect(self::periods('2019-01', $months))->mapWithKeys(fn ($p) => [$p => $this->ledger($p)['6-111']]);
         $register = $this->getJson(self::URL)->json('data.summary');
         $calkPast = $this->calkDifferences($this->calkFixedAssets('2019-02'));
         $calkNow = $this->calkDifferences($this->calkFixedAssets(now()->format('Y-m')));
@@ -263,8 +263,8 @@ class FixedAssetApiTest extends TestCase
             $this->assertSame($code, $journal['reference_id']);
             $this->assertSame(DepreciationService::endOf($periods[$i]), $journal['entry_date']);
             $this->assertCount(2, $journal['lines']);
-            $this->assertEquals(250000, $this->line($journal, '1-3999')['debit']);
-            $this->assertEquals(250000, $this->line($journal, '6-1011')['credit']);
+            $this->assertEquals(250000, $this->line($journal, '1-202')['debit']);
+            $this->assertEquals(250000, $this->line($journal, '6-111')['credit']);
             if ($i > 0) {
                 $this->assertGreaterThan($journals[$i - 1]['id'], $journal['id']);
             }
@@ -272,7 +272,7 @@ class FixedAssetApiTest extends TestCase
 
         $this->assertEquals($before, $this->ledger());
         foreach ($periods as $period) {
-            $this->assertEquals($beforeMonth[$period], $this->ledger($period)['6-1011'], "6-1011 {$period}");
+            $this->assertEquals($beforeMonth[$period], $this->ledger($period)['6-111'], "6-111 {$period}");
         }
         $after = $this->getJson(self::URL)->json('data.summary');
         $this->assertEquals($register['difference_cost'], $after['difference_cost']);
@@ -282,7 +282,7 @@ class FixedAssetApiTest extends TestCase
             fn (array $l) => $l['asset']->id === $id,
         ));
 
-        // CALK bulan lampau (sebelum hari pembatalan): aset masih tercatat, akumulasinya hanya saldo awal (0); cocok dengan 1-3999.
+        // CALK bulan lampau (sebelum hari pembatalan): aset masih tercatat, akumulasinya hanya saldo awal (0); cocok dengan 1-202.
         $february = $this->calkFixedAssets('2019-02');
         $this->assertEquals(0, collect($february['assets'])->firstWhere('code', $code)['accumulated']);
         $this->assertEquals($calkPast, $this->calkDifferences($february));
@@ -308,7 +308,7 @@ class FixedAssetApiTest extends TestCase
         $this->assertSame(['2019-02-28', '2019-03-31'], array_column($journals, 'entry_date'));
         foreach ($journals as $journal) {
             $this->assertCount(2, $journal['lines']);
-            $this->assertEquals(250000, $this->line($journal, '1-3999')['debit']);
+            $this->assertEquals(250000, $this->line($journal, '1-202')['debit']);
         }
         $note = $this->calkFixedAssets('2019-03');
         $this->assertEquals(3000000, collect($note['assets'])->firstWhere('code', $created['asset']['code'])['accumulated']);
@@ -355,7 +355,7 @@ class FixedAssetApiTest extends TestCase
         $side->statement('SET FOREIGN_KEY_CHECKS = 1');
 
         $res = $this->postJson(self::URL."/{$asset->id}/void", ['reason' => 'x'])->assertOk();
-        $this->assertEquals(100, $this->line($res->json('data.journals.0'), '1-3999')['debit']);
+        $this->assertEquals(100, $this->line($res->json('data.journals.0'), '1-202')['debit']);
     }
 
     public function test_index_lists_the_register_next_to_the_ledger(): void

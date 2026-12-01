@@ -66,7 +66,7 @@ class ProductController extends Controller
     }
 
     /**
-     * Produk baru; stok awal (initial_batch) dijurnal sebagai saldo awal persediaan (Dr 1-2000, Cr 3-1000).
+     * Produk baru; stok awal (initial_batch) dijurnal sebagai saldo awal persediaan (Dr 1-104, Cr 3-101).
      * Jika harga jual diisi (> Rp 0), wajib minimal +15% dari HPP patokan.
      */
     public function store(ProductRequest $request, InventoryValueJournal $valueJournal): JsonResponse
@@ -193,7 +193,7 @@ class ProductController extends Controller
             ? (float) $product->activeBatches->sortBy([['purchase_date', 'desc'], ['id', 'desc']])->first()->batch_cost
             : 0.0;
         // Jika produk sudah memiliki stok batch FIFO aktif, HPP master harus tetap mengikuti layer batch FIFO
-        // (perubahan modal stok dilakukan lewat Penerimaan Barang / Buku Stok FIFO agar seimbang dengan akun 1-2000).
+        // (perubahan modal stok dilakukan lewat Penerimaan Barang / Buku Stok FIFO agar seimbang dengan akun 1-104).
         $newCost = $hasActiveBatches
             ? round($latestBatchCost, 2)
             : round((float) $validated['product_cost'], 2);

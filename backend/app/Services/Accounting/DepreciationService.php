@@ -12,14 +12,14 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Penyusutan garis lurus bulanan. Satu jurnal per bulan (Dr 6-1011 per aset / Cr 1-3999), bertanggal akhir bulan.
+ * Penyusutan garis lurus bulanan. Satu jurnal per bulan (Dr 6-111 per aset / Cr 1-202), bertanggal akhir bulan.
  * Jumlah per aset = penyusutan kumulatif yang seharusnya s/d bulan itu − seluruh yang sudah dibukukan (bulan apa pun),
  * sehingga menjalankan ulang tidak membukukan apa pun, bulan yang terlanjur dikunci tersusul otomatis, dan bulan yang
  * dibuka kembali setelah tersusul di bulan berikutnya tidak disusutkan dua kali.
  */
 class DepreciationService
 {
-    public const EXPENSE_ACCOUNT = '6-1011';
+    public const EXPENSE_ACCOUNT = '6-111';
     public const REFERENCE_TYPE = 'DEPRECIATION';
 
     /** Percobaan ulang saat deadlock/lock wait timeout, seperti FixedAssetService. */

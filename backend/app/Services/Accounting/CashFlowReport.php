@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  */
 class CashFlowReport
 {
-    public const CASH_ACCOUNTS = ['1-1000', '1-1001'];
+    public const CASH_ACCOUNTS = ['1-101', '1-102'];
 
     public function build(?string $from, string $to): array
     {
@@ -29,7 +29,7 @@ class CashFlowReport
             ->where('status', 'POSTED')
             ->when($from !== null, fn ($q) => $q->where('entry_date', '>=', $from))
             ->where('entry_date', '<=', $to)
-            ->where(fn ($q) => $q->whereNull('reference_type')->orWhere('reference_type', '!=', OpeningBalanceService::REFERENCE_TYPE))
+            ->where(fn ($q) => $q->whereNull('reference_type')->orWhereNotIn('reference_type', OpeningBalanceService::OPENING_TYPES))
             ->whereHas('items', fn ($q) => $q->whereIn('account_id', $cashIds))
             ->chunkById(200, function ($entries) use (&$buckets, $cashIds) {
                 foreach ($entries as $entry) {
@@ -64,18 +64,18 @@ class CashFlowReport
             'net_change' => $netChange,
             'beginning_cash' => $beginning,
             'ending_cash' => $endingTotal,
-            'ending_cash_drawer' => $ending['1-1000'],
-            'ending_bank' => $ending['1-1001'],
+            'ending_cash_drawer' => $ending['1-101'],
+            'ending_bank' => $ending['1-102'],
             'is_reconciled' => abs($beginning + $netChange - $endingTotal) < 0.005,
         ];
     }
 
     /**
-     * @return array{'1-1000': float, '1-1001': float}
+     * @return array{'1-101': float, '1-102': float}
      */
     public static function cashBalances(string $asOf): array
     {
-        $balances = ['1-1000' => 0.0, '1-1001' => 0.0];
+        $balances = ['1-101' => 0.0, '1-102' => 0.0];
         foreach (LedgerBalances::forRange(null, $asOf) as $b) {
             if (array_key_exists($b->account->account_code, $balances)) {
                 $balances[$b->account->account_code] = $b->signed('DEBIT');
@@ -96,7 +96,7 @@ class CashFlowReport
             ->whereIn('account_id', $cashIds)
             ->whereHas('journalEntry', fn ($q) => $q
                 ->where('status', 'POSTED')
-                ->where('reference_type', OpeningBalanceService::REFERENCE_TYPE)
+                ->whereIn('reference_type', OpeningBalanceService::OPENING_TYPES)
                 ->when($from !== null, fn ($q) => $q->where('entry_date', '>=', $from))
                 ->where('entry_date', '<=', $to))
             ->sum(DB::raw('debit - credit'));
@@ -108,12 +108,12 @@ class CashFlowReport
 
         return match (true) {
             // Bunga bank = arus kas operasi lain; bayar di muka & pelunasan akrual = pembayaran beban (SP4).
-            $code === '4-3000' => 'other_operating',
-            in_array($code, ['1-1100', '2-1100'], true) => 'expenses',
-            $account->account_type === 'REVENUE', in_array($code, ['1-1002', '2-1004'], true) => 'customers',
-            str_starts_with($code, '5-'), in_array($code, ['1-2000', '2-1000'], true) => 'suppliers',
+            $code === '4-201' => 'other_operating',
+            in_array($code, ['1-105', '2-102'], true) => 'expenses',
+            $account->account_type === 'REVENUE', in_array($code, ['1-103', '2-103'], true) => 'customers',
+            str_starts_with($code, '5-'), in_array($code, ['1-104', '2-101'], true) => 'suppliers',
             $account->account_type === 'EXPENSE' => 'expenses',
-            str_starts_with($code, '1-3') => 'fixed_assets',
+            str_starts_with($code, '1-2') => 'fixed_assets',
             $account->account_type === 'EQUITY' => 'equity',
             default => 'other_operating',
         };

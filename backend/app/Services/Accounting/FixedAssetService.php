@@ -14,18 +14,18 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Register aset tetap: perolehan (Dr 1-3000 / Cr kas atau bank), aset dari saldo awal (tanpa jurnal), aset setoran
- * modal pemilik atau yang terlewat dari saldo awal (Dr 1-3000 / Cr 1-3999 akumulasi awal / Cr 3-1000 nilai buku),
+ * Register aset tetap: perolehan (Dr 1-201 / Cr kas atau bank), aset dari saldo awal (tanpa jurnal), aset setoran
+ * modal pemilik atau yang terlewat dari saldo awal (Dr 1-201 / Cr 1-202 akumulasi awal / Cr 3-101 nilai buku),
  * dan pembatalan aset salah input (jurnal cermin perolehan + pembalikan penyusutannya per bulan penyusutan).
  */
 class FixedAssetService
 {
-    public const ASSET_ACCOUNT = '1-3000';
-    public const ACCUMULATED_ACCOUNT = '1-3999';
+    public const ASSET_ACCOUNT = '1-201';
+    public const ACCUMULATED_ACCOUNT = '1-202';
     public const ACQUISITION = 'FIXED_ASSET_ACQUISITION';
     public const VOID = 'FIXED_ASSET_VOID';
 
-    /** Percobaan ulang saat deadlock/lock wait timeout, mis. X 1-3999 → nomor JRN vs saldo awal (X 3-1000 → JRN → FK S 1-3999). */
+    /** Percobaan ulang saat deadlock/lock wait timeout, mis. X 1-202 → nomor JRN vs saldo awal (X 3-101 → JRN → FK S 1-202). */
     private const ATTEMPTS = 3;
 
     public function __construct(private readonly AccountingEngine $engine)
@@ -39,14 +39,14 @@ class FixedAssetService
     }
 
     /**
-     * Jurnal tunai menyentuh laci (1-1000): kunci S baris akunnya sebelum kunci lain, seperti
-     * CashSessionService::requireOpen(). Tanpa ini insert journal_items (FK S 1-1000) terjadi setelah kunci nomor
-     * JRN dan bisa bersiklus dengan approve() shift (X 1-1000 → nomor JRN).
+     * Jurnal tunai menyentuh laci (1-101): kunci S baris akunnya sebelum kunci lain, seperti
+     * CashSessionService::requireOpen(). Tanpa ini insert journal_items (FK S 1-101) terjadi setelah kunci nomor
+     * JRN dan bisa bersiklus dengan approve() shift (X 1-101 → nomor JRN).
      */
     private static function lockDrawer(string $funding): void
     {
         if ($funding === 'TUNAI') {
-            Account::where('account_code', '1-1000')->sharedLock()->first();
+            Account::where('account_code', '1-101')->sharedLock()->first();
         }
     }
 
@@ -95,7 +95,7 @@ class FixedAssetService
             } elseif (! $opening) {
                 $journal = (new JournalDraft())
                     ->debit(self::ASSET_ACCOUNT, $cost, "Perolehan {$code} {$asset->name}")
-                    ->credit($data['funding'] === 'TUNAI' ? '1-1000' : '1-1001', $cost, "Pembayaran aset {$code}")
+                    ->credit($data['funding'] === 'TUNAI' ? '1-101' : '1-102', $cost, "Pembayaran aset {$code}")
                     ->post($this->engine, self::ACQUISITION, $code, "Perolehan aset tetap {$code}: {$asset->name}", $data['acquisition_date']);
             }
             if ($journal !== null) {
@@ -107,14 +107,14 @@ class FixedAssetService
     }
 
     /**
-     * Batalkan aset salah input. Bila sudah disusutkan, penyusutannya dibalik per bulan (Dr 1-3999 / Cr 6-1011, satu
+     * Batalkan aset salah input. Bila sudah disusutkan, penyusutannya dibalik per bulan (Dr 1-202 / Cr 6-111, satu
      * jurnal FIXED_ASSET_VOID per bulan penyusutan, bertanggal akhir bulan itu), hanya bila setiap bulan itu masih
      * terbuka; jurnal cermin perolehan bertanggal hari ini. Baris fixed_asset_depreciations tetap disimpan (riwayat):
      * register & penyusutan tertunda hanya membaca aset ACTIVE, dan CALK menghitung akumulasi aset VOID dari saldo
      * awalnya saja, sehingga keduanya tetap cocok dengan buku besar di setiap tanggal.
      *
      * Aset saldo awal tidak punya jurnal perolehan. Dengan $correctLedger nilainya juga dikeluarkan dari buku besar hari
-     * ini (Dr 3-1000 nilai buku / Dr 1-3999 akumulasi awal / Cr 1-3000 harga perolehan): saldo awalnya terlalu besar.
+     * ini (Dr 3-101 nilai buku / Dr 1-202 akumulasi awal / Cr 1-201 harga perolehan): saldo awalnya terlalu besar.
      * Tanpa itu hanya statusnya yang berubah (entri register ganda).
      *
      * @return array{asset: FixedAsset, journals: list<JournalEntry>}
@@ -135,8 +135,8 @@ class FixedAssetService
             if ($correctLedger && $asset->funding !== 'OPENING') {
                 throw new PosRuleException('Koreksi buku besar hanya untuk aset dari saldo awal; aset lain dibatalkan lewat jurnal cermin perolehannya.');
             }
-            // Kunci baris penyusutan & tanggal kunci periode (bacaan berkunci): penutupan bulan mengambil X 1-3999 tepat
-            // sesudah X 3-2000, jadi lockRegister() di atas sudah menyerialkan pembatalan ini dengan tutup buku.
+            // Kunci baris penyusutan & tanggal kunci periode (bacaan berkunci): penutupan bulan mengambil X 1-202 tepat
+            // sesudah X 3-102, jadi lockRegister() di atas sudah menyerialkan pembatalan ini dengan tutup buku.
             $depreciations = $asset->depreciations()->lockForUpdate()->orderBy('period')->get();
             $lock = $depreciations->isEmpty() ? null : PeriodLock::lockDate(locking: true);
             $closed = $depreciations->first(fn ($d) => $lock !== null && DepreciationService::endOf($d->period) <= $lock);
@@ -190,7 +190,7 @@ class FixedAssetService
     }
 
     /**
-     * Total register aset aktif dibanding saldo buku besar 1-3000 / 1-3999.
+     * Total register aset aktif dibanding saldo buku besar 1-201 / 1-202.
      *
      * @param  Collection<int, FixedAsset>  $assets
      */

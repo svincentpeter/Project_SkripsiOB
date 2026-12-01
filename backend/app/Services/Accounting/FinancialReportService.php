@@ -14,14 +14,26 @@ use Illuminate\Support\Facades\DB;
  */
 class FinancialReportService
 {
+    /** Jenis jurnal penyesuaian (AJP) untuk mode Neraca Saldo Sebelum vs Setelah Penyesuaian. */
+    public const ADJUSTMENT_TYPES = [
+        'ADJUSTING_ENTRY',
+        'ADJUSTING_REVERSAL',
+        'DEPRECIATION',
+        'BANK_RECON_ADJUSTMENT',
+        'MANUAL_ADJUSTMENT',
+        'MANUAL_REVERSAL',
+    ];
+
     /**
-     * Neraca Saldo 6 kolom (Saldo Awal Dr/Cr, Mutasi Periode Dr/Cr, Saldo Akhir Dr/Cr).
-     * Jurnal saldo awal (ACCOUNT_OPENING, OPENING_BALANCE, RECEIVABLE_OPENING, PAYABLE_OPENING)
+     * Neraca Saldo 6 kolom (Saldo Awal Dr/Cr, Mutasi Periode Dr/Cr, Saldo Akhir Dr/Cr)
+     * sekaligus rincian Sebelum Penyesuaian (Unadjusted) vs AJP vs Setelah Penyesuaian.
+     * Jurnal saldo awal (ACCOUNT_OPENING, OPENING_BALANCE, RECEIVABLE_OPENING, PAYABLE_OPENING, OPENING_REVERSAL)
      * di dalam periode dimasukkan ke kolom Saldo Awal agar tidak tercampur dengan mutasi operasional.
      */
     public function trialBalance(string $asOf, ?string $startDate = null): array
     {
         $openingTypes = OpeningBalanceService::OPENING_TYPES;
+        $adjustmentTypes = self::ADJUSTMENT_TYPES;
 
         $openingSums = DB::table('journal_items as i')
             ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
@@ -55,9 +67,21 @@ class FinancialReportService
             ->get()
             ->keyBy('account_id');
 
-        $rows = Account::orderBy('account_code')->get()->map(function (Account $account) use ($openingSums, $mutationSums) {
+        $adjustmentSums = DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->where('e.status', 'POSTED')
+            ->when($startDate !== null, fn ($q) => $q->where('e.entry_date', '>=', $startDate))
+            ->where('e.entry_date', '<=', $asOf)
+            ->whereIn('e.reference_type', $adjustmentTypes)
+            ->groupBy('i.account_id')
+            ->selectRaw('i.account_id, SUM(i.debit) as debit, SUM(i.credit) as credit')
+            ->get()
+            ->keyBy('account_id');
+
+        $rows = Account::orderBy('account_code')->get()->map(function (Account $account) use ($openingSums, $mutationSums, $adjustmentSums) {
             $openRow = $openingSums->get($account->id);
             $mutRow = $mutationSums->get($account->id);
+            $adjRow = $adjustmentSums->get($account->id);
 
             $openRawD = round((float) ($openRow?->debit ?? 0), 2);
             $openRawC = round((float) ($openRow?->credit ?? 0), 2);
@@ -67,6 +91,13 @@ class FinancialReportService
 
             $mutDebit = round((float) ($mutRow?->debit ?? 0), 2);
             $mutCredit = round((float) ($mutRow?->credit ?? 0), 2);
+
+            $adjDebit = round((float) ($adjRow?->debit ?? 0), 2);
+            $adjCredit = round((float) ($adjRow?->credit ?? 0), 2);
+
+            $unadjNet = round(($openRawD + $mutDebit - $adjDebit) - ($openRawC + $mutCredit - $adjCredit), 2);
+            $unadjDebit = $unadjNet > 0 ? $unadjNet : 0.0;
+            $unadjCredit = $unadjNet < 0 ? -$unadjNet : 0.0;
 
             $endNet = round(($openRawD + $mutDebit) - ($openRawC + $mutCredit), 2);
             $endDebit = $endNet > 0 ? $endNet : 0.0;
@@ -81,6 +112,10 @@ class FinancialReportService
                 'opening_credit' => $openingCredit,
                 'mutation_debit' => $mutDebit,
                 'mutation_credit' => $mutCredit,
+                'unadjusted_debit' => $unadjDebit,
+                'unadjusted_credit' => $unadjCredit,
+                'adjustment_debit' => $adjDebit,
+                'adjustment_credit' => $adjCredit,
                 'debit' => $endDebit,
                 'credit' => $endCredit,
             ];
@@ -90,6 +125,10 @@ class FinancialReportService
         $totalOpeningCredit = round(array_sum(array_column($rows, 'opening_credit')), 2);
         $totalMutationDebit = round(array_sum(array_column($rows, 'mutation_debit')), 2);
         $totalMutationCredit = round(array_sum(array_column($rows, 'mutation_credit')), 2);
+        $totalUnadjustedDebit = round(array_sum(array_column($rows, 'unadjusted_debit')), 2);
+        $totalUnadjustedCredit = round(array_sum(array_column($rows, 'unadjusted_credit')), 2);
+        $totalAdjustmentDebit = round(array_sum(array_column($rows, 'adjustment_debit')), 2);
+        $totalAdjustmentCredit = round(array_sum(array_column($rows, 'adjustment_credit')), 2);
         $totalDebit = round(array_sum(array_column($rows, 'debit')), 2);
         $totalCredit = round(array_sum(array_column($rows, 'credit')), 2);
 
@@ -106,6 +145,11 @@ class FinancialReportService
             'total_opening_credit' => $totalOpeningCredit,
             'total_mutation_debit' => $totalMutationDebit,
             'total_mutation_credit' => $totalMutationCredit,
+            'total_unadjusted_debit' => $totalUnadjustedDebit,
+            'total_unadjusted_credit' => $totalUnadjustedCredit,
+            'total_adjustment_debit' => $totalAdjustmentDebit,
+            'total_adjustment_credit' => $totalAdjustmentCredit,
+            'has_adjustments' => ($totalAdjustmentDebit > 0 || $totalAdjustmentCredit > 0),
             'total_debit' => $totalDebit,
             'total_credit' => $totalCredit,
             'difference' => $difference,
@@ -256,7 +300,7 @@ class FinancialReportService
                 continue;
             }
             $key = match ($type) {
-                'ASSET' => str_starts_with($b->account->account_code, '1-3') ? 'fixed_assets' : 'current_assets',
+                'ASSET' => str_starts_with($b->account->account_code, '1-2') ? 'fixed_assets' : 'current_assets',
                 'LIABILITY' => 'liabilities',
                 default => 'equity',
             };
@@ -287,25 +331,45 @@ class FinancialReportService
 
     public function equityChanges(?string $from, string $to): array
     {
-        $opening = $from === null
+        $priorOpening = $from === null
             ? 0.0
             : $this->balanceSheet(Carbon::parse($from)->subDay()->toDateString())['equity']['total'];
 
-        // Ekuitas bersaldo normal debit (Prive 3-3000) disajikan terpisah sebagai pengurang ekuitas (SAK EMKM).
-        $contributions = 0.0;
-        $drawings = 0.0;
-        foreach (LedgerBalances::forRange($from, $to, excludeClosing: true) as $b) {
-            if ($b->account->account_type !== 'EQUITY') {
-                continue;
-            }
-            if ($b->account->normal_balance === 'DEBIT') {
-                $drawings += $b->signed('DEBIT');
-            } else {
-                $contributions += $b->signed('CREDIT');
-            }
-        }
-        $contributions = round($contributions, 2);
-        $drawings = round($drawings, 2);
+        // Jurnal saldo awal yang bertanggal di dalam periode masuk ke Ekuitas Awal, bukan Setoran Modal berjalan.
+        $openingTypes = OpeningBalanceService::OPENING_TYPES;
+        $openingEquityDelta = (float) DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->join('accounts as a', 'a.id', '=', 'i.account_id')
+            ->where('e.status', 'POSTED')
+            ->where('a.account_type', 'EQUITY')
+            ->whereIn('e.reference_type', $openingTypes)
+            ->when($from !== null, fn ($q) => $q->where('e.entry_date', '>=', $from))
+            ->where('e.entry_date', '<=', $to)
+            ->selectRaw('COALESCE(SUM(i.credit - i.debit), 0) as net')
+            ->value('net');
+
+        $opening = round($priorOpening + $openingEquityDelta, 2);
+
+        // Mutasi ekuitas operasional (mengeluarkan jurnal tutup buku dan jurnal saldo awal).
+        $excludeTypes = array_merge(LedgerBalances::CLOSING_TYPES, $openingTypes);
+        $opEquity = DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->join('accounts as a', 'a.id', '=', 'i.account_id')
+            ->where('e.status', 'POSTED')
+            ->where('a.account_type', 'EQUITY')
+            ->when($from !== null, fn ($q) => $q->where('e.entry_date', '>=', $from))
+            ->where('e.entry_date', '<=', $to)
+            ->where(fn ($q) => $q->whereNull('e.reference_type')->orWhereNotIn('e.reference_type', $excludeTypes))
+            ->groupBy('a.normal_balance')
+            ->selectRaw('a.normal_balance, COALESCE(SUM(i.debit), 0) as d, COALESCE(SUM(i.credit), 0) as c')
+            ->get()
+            ->keyBy('normal_balance');
+
+        $debitRow = $opEquity->get('DEBIT');
+        $creditRow = $opEquity->get('CREDIT');
+        $drawings = round($debitRow ? ((float) $debitRow->d - (float) $debitRow->c) : 0.0, 2);
+        $contributions = round($creditRow ? ((float) $creditRow->c - (float) $creditRow->d) : 0.0, 2);
+
         $netIncome = $this->incomeStatement($from, $to)['net_income'];
         $closing = $this->balanceSheet($to)['equity']['total'];
 
@@ -339,14 +403,14 @@ class FinancialReportService
 
     /**
      * Bagian laba rugi sebuah akun; dipakai juga oleh rekap harian agar angkanya sama dengan Laba Rugi.
-     * 4-3xxx (bunga/jasa giro) bukan pendapatan usaha: disajikan sesudah beban operasional, di luar laba kotor.
+     * 4-2xx (bunga/jasa giro) bukan pendapatan usaha: disajikan sesudah beban operasional, di luar laba kotor.
      */
     public static function incomeSection(Account $account): ?string
     {
         return match ($account->account_type) {
             'REVENUE' => match (true) {
                 $account->normal_balance !== 'CREDIT' => 'contra_revenue',
-                str_starts_with($account->account_code, '4-3') => 'other_income',
+                str_starts_with($account->account_code, '4-2') => 'other_income',
                 default => 'revenue',
             },
             'EXPENSE' => str_starts_with($account->account_code, '5-') ? 'cost_of_sales' : 'operating_expenses',

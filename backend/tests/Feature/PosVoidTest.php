@@ -35,9 +35,9 @@ class PosVoidTest extends TestCase
         $this->assertEquals([1, 5], $product->batches()->orderBy('purchase_date')->pluck('remaining_qty')->all());
 
         $reversal = $this->journalByAccount($res->json('data.reference'), 'POS_SALE_VOID');
-        $this->assertEquals(2000000, $reversal['1-1000']['credit']);
-        $this->assertEquals(2000000, $reversal['4-1000']['debit']);
-        $this->assertEquals(1100000, $reversal['1-2000']['debit']);
+        $this->assertEquals(2000000, $reversal['1-101']['credit']);
+        $this->assertEquals(2000000, $reversal['4-101']['debit']);
+        $this->assertEquals(1100000, $reversal['1-104']['debit']);
 
         // Pembalik tertaut ke jurnal penjualannya ("Dibalik oleh" di jurnal umum, pasangan di rekonsiliasi bank).
         $original = \App\Models\JournalEntry::where('reference_type', 'POS_SALE')->where('reference_id', $res->json('data.reference'))->firstOrFail();
@@ -85,10 +85,10 @@ class PosVoidTest extends TestCase
             ->assertJsonPath('data.status', 'VOID');
 
         $reversal = $this->journalByAccount($res->json('data.reference'), 'POS_SALE_VOID');
-        $this->assertEquals(400000, $reversal['1-1000']['credit']);
-        $this->assertEquals(597000, $reversal['1-1001']['credit']);
-        $this->assertEquals(3000, $reversal['6-1009']['credit']);
-        $this->assertEquals(1000000, $reversal['4-1000']['debit']);
+        $this->assertEquals(400000, $reversal['1-101']['credit']);
+        $this->assertEquals(597000, $reversal['1-102']['credit']);
+        $this->assertEquals(3000, $reversal['6-109']['credit']);
+        $this->assertEquals(1000000, $reversal['4-101']['debit']);
         $this->assertSame(10, $product->fresh()->product_quantity);
     }
 

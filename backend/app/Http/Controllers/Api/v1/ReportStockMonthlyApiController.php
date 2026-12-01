@@ -105,7 +105,7 @@ class ReportStockMonthlyApiController extends Controller
                     ], 422);
                 }
 
-                // Mengubah modal batch mengubah nilai persediaan → dijurnal ke selisih persediaan (5-2000).
+                // Mengubah modal batch mengubah nilai persediaan → dijurnal ke selisih persediaan (5-102).
                 $out = app(InventoryValueJournal::class)->record(function () use ($batch, $newCost, &$oldCost) {
                     if ($batch) {
                         $oldCost = (float) $batch->batch_cost;

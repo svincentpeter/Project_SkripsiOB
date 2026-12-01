@@ -26,7 +26,7 @@ class ExpenseService
 
     public static function cashAccount(string $method): string
     {
-        return in_array($method, ['TUNAI', 'KAS_LACI'], true) ? '1-1000' : '1-1001';
+        return in_array($method, ['TUNAI', 'KAS_LACI'], true) ? '1-101' : '1-102';
     }
 
     /**
@@ -109,6 +109,6 @@ class ExpenseService
             $expense->update(['status' => 'VOID', 'void_reason' => $reason, 'voided_by' => $user->name, 'voided_at' => now()]);
 
             return ['expense' => $expense->fresh('category'), 'journal' => $reversal];
-        });
+        }, 3);
     }
 }

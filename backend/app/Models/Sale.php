@@ -43,6 +43,9 @@ class Sale extends Model
         'total_profit',
         'notes',
         'status',
+        'transaction_tag',
+        'dp_applied',
+        'due_date',
         'voided_at',
         'voided_by',
         'void_reason',
@@ -52,10 +55,12 @@ class Sale extends Model
 
     protected $casts = [
         'date' => 'date',
+        'due_date' => 'date',
         'gross_sales_amount' => 'decimal:2',
         'discount_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'paid_amount' => 'decimal:2',
+        'dp_applied' => 'decimal:2',
         'change_amount' => 'decimal:2',
         'voided_at' => 'datetime',
         'fee_percentage' => 'decimal:2',
@@ -91,6 +96,11 @@ class Sale extends Model
     public function returns(): HasMany
     {
         return $this->hasMany(SalesReturn::class)->orderBy('id');
+    }
+
+    public function receivable(): HasOne
+    {
+        return $this->hasOne(OpeningReceivable::class, 'sale_id');
     }
 
     /**
@@ -144,6 +154,12 @@ class Sale extends Model
             'total_profit' => (float) $this->total_profit,
             'notes' => $this->notes,
             'status' => $this->status,
+            'transaction_tag' => $this->transaction_tag ?? 'regular',
+            ...($this->transaction_tag && $this->transaction_tag !== 'regular' ? [
+                'dp_applied' => (float) ($this->dp_applied ?? 0),
+                'due_date' => $this->due_date?->toDateString(),
+                'remaining_amount' => max(0.0, round((float) $this->total_amount - (float) $this->paid_amount, 2)),
+            ] : []),
             'voided_at' => $this->voided_at?->toIso8601String(),
             'voided_by' => $this->voided_by,
             'void_reason' => $this->void_reason,

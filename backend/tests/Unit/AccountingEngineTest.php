@@ -17,7 +17,7 @@ class AccountingEngineTest extends TestCase
     /** @return array<string, int> */
     private function ids(): array
     {
-        return Account::whereIn('account_code', ['1-1000', '4-1000'])->pluck('id', 'account_code')->all();
+        return Account::whereIn('account_code', ['1-101', '4-101'])->pluck('id', 'account_code')->all();
     }
 
     private function postEntry(array $items, string $date = '2020-03-15')
@@ -29,8 +29,8 @@ class AccountingEngineTest extends TestCase
     {
         $a = $this->ids();
         $entry = $this->postEntry([
-            ['account_id' => $a['1-1000'], 'debit' => 1500000, 'credit' => 0],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => 1500000],
+            ['account_id' => $a['1-101'], 'debit' => 1500000, 'credit' => 0],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => 1500000],
         ]);
 
         $this->assertStringStartsWith('JRN-202003-', $entry->entry_number);
@@ -45,8 +45,8 @@ class AccountingEngineTest extends TestCase
         $this->expectException(AccountingUnbalancedException::class);
         $a = $this->ids();
         $this->postEntry([
-            ['account_id' => $a['1-1000'], 'debit' => 100.01, 'credit' => 0],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => 100.00],
+            ['account_id' => $a['1-101'], 'debit' => 100.01, 'credit' => 0],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => 100.00],
         ]);
     }
 
@@ -56,8 +56,8 @@ class AccountingEngineTest extends TestCase
         $this->expectExceptionMessage('dua baris');
         $a = $this->ids();
         $this->postEntry([
-            ['account_id' => $a['1-1000'], 'debit' => 0, 'credit' => 0],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => 0],
+            ['account_id' => $a['1-101'], 'debit' => 0, 'credit' => 0],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => 0],
         ]);
     }
 
@@ -66,8 +66,8 @@ class AccountingEngineTest extends TestCase
         $this->expectException(PosRuleException::class);
         $a = $this->ids();
         $this->postEntry([
-            ['account_id' => $a['1-1000'], 'debit' => 100, 'credit' => 100],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => 0],
+            ['account_id' => $a['1-101'], 'debit' => 100, 'credit' => 100],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => 0],
         ]);
     }
 
@@ -76,8 +76,8 @@ class AccountingEngineTest extends TestCase
         $this->expectException(PosRuleException::class);
         $a = $this->ids();
         $this->postEntry([
-            ['account_id' => $a['1-1000'], 'debit' => -100, 'credit' => 0],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => -100],
+            ['account_id' => $a['1-101'], 'debit' => -100, 'credit' => 0],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => -100],
         ]);
     }
 
@@ -86,8 +86,8 @@ class AccountingEngineTest extends TestCase
         AccountingPeriodClosing::create(['period' => '2020-03', 'end_date' => '2020-03-31', 'net_income' => 0, 'closed_at' => now()]);
         $a = $this->ids();
         $lines = [
-            ['account_id' => $a['1-1000'], 'debit' => 1000, 'credit' => 0],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => 1000],
+            ['account_id' => $a['1-101'], 'debit' => 1000, 'credit' => 0],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => 1000],
         ];
 
         $this->assertStringStartsWith('JRN-202004-', $this->postEntry($lines, '2020-04-01')->entry_number);
@@ -103,8 +103,8 @@ class AccountingEngineTest extends TestCase
         $a = $this->ids();
 
         $entry = $this->postEntry([
-            ['account_id' => $a['1-1000'], 'debit' => 1000, 'credit' => 0],
-            ['account_id' => $a['4-1000'], 'debit' => 0, 'credit' => 1000],
+            ['account_id' => $a['1-101'], 'debit' => 1000, 'credit' => 0],
+            ['account_id' => $a['4-101'], 'debit' => 0, 'credit' => 1000],
         ], '2020-03-10');
 
         $this->assertSame('2020-03-10', $entry->entry_date->toDateString());

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Korban deadlock (siklus JRN-P ↔ FK S 3-2000 dengan tutup/buka buku) diulang, bukan 500. Laravel hanya mengulang
+ * Korban deadlock (siklus JRN-P ↔ FK S 3-102 dengan tutup/buka buku) diulang, bukan 500. Laravel hanya mengulang
  * transaksi tingkat pertama, jadi test ini tanpa DatabaseTransactions; jurnal yang ter-commit dihapus di tearDown.
  */
 class ManualJournalRetryTest extends TestCase
@@ -52,8 +52,8 @@ class ManualJournalRetryTest extends TestCase
             'date' => '2019-05-10',
             'description' => 'Uji ulang deadlock',
             'items' => [
-                ['account_code' => '6-1006', 'debit' => 1000, 'credit' => 0],
-                ['account_code' => '1-1001', 'debit' => 0, 'credit' => 1000],
+                ['account_code' => '6-106', 'debit' => 1000, 'credit' => 0],
+                ['account_code' => '1-102', 'debit' => 0, 'credit' => 1000],
             ],
         ]);
         $this->entryIds[] = $entry->id;

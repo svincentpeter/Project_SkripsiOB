@@ -33,7 +33,7 @@ class CashMovementController extends Controller
             'account_code' => ['nullable', 'required_unless:type,DEPOSIT', Rule::in([CashMovementService::CASH, CashMovementService::BANK])],
             'description' => 'required|string|max:255',
         ], [
-            'account_code.required_unless' => 'Pilih sumber atau tujuan dana: kas laci (1-1000) atau bank (1-1001).',
+            'account_code.required_unless' => 'Pilih sumber atau tujuan dana: kas laci (1-101) atau bank (1-102).',
             'type.in' => 'Jenis mutasi kas tidak dikenal.',
         ]);
 

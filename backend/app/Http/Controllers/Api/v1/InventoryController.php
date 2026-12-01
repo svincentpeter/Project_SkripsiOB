@@ -78,7 +78,7 @@ class InventoryController extends Controller
         return response()->json(['success' => true, 'data' => self::valuationData()]);
     }
 
-    /** Nilai FIFO vs buku 1-2000, plus apakah saldo awal persediaan (go-live) sudah dibukukan. */
+    /** Nilai FIFO vs buku 1-104, plus apakah saldo awal persediaan (go-live) sudah dibukukan. */
     public static function valuationData(): array
     {
         return InventoryValueJournal::summary() + ['opening_posted' => InventoryValueJournal::openingEntry() !== null];

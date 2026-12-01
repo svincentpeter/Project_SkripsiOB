@@ -17,17 +17,17 @@ class BankReconciliationApiTest extends TestCase
 
     private const URL = '/api/v1/accounting/bank-reconciliation';
 
-    /** Baris jurnal 1-1001 dari jurnal uji; mengembalikan id baris bank. */
+    /** Baris jurnal 1-102 dari jurnal uji; mengembalikan id baris bank. */
     private function bankEntry(string $date, float $amount, string $counter, string $type = 'TEST'): int
     {
         $draft = new JournalDraft();
         $amount > 0
-            ? $draft->debit('1-1001', $amount, 'uji')->credit($counter, $amount, 'uji')
-            : $draft->debit($counter, -$amount, 'uji')->credit('1-1001', -$amount, 'uji');
+            ? $draft->debit('1-102', $amount, 'uji')->credit($counter, $amount, 'uji')
+            : $draft->debit($counter, -$amount, 'uji')->credit('1-102', -$amount, 'uji');
         $entry = $draft->post(app(AccountingEngine::class), $type, 'BR-'.uniqid(), 'Uji rekonsiliasi', $date);
 
         return (int) JournalItem::where('journal_entry_id', $entry->id)
-            ->whereHas('account', fn ($q) => $q->where('account_code', '1-1001'))->value('id');
+            ->whereHas('account', fn ($q) => $q->where('account_code', '1-102'))->value('id');
     }
 
     private function line(string $date, string $description, float $amount): int
@@ -97,8 +97,8 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_match_requires_the_same_amount_and_direction(): void
     {
-        $deposit = $this->bankEntry('2019-05-03', 500000, '4-1000');
-        $payment = $this->bankEntry('2019-05-10', -200000, '6-1003');
+        $deposit = $this->bankEntry('2019-05-03', 500000, '4-101');
+        $payment = $this->bankEntry('2019-05-10', -200000, '6-103');
         $lineId = $this->line('2019-05-04', 'TRSF CUST', 500000);
 
         $this->postJson(self::URL."/lines/{$lineId}/match", ['journal_item_id' => $payment])
@@ -114,9 +114,9 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_auto_match_pairs_unique_amounts_within_three_days(): void
     {
-        $deposit = $this->bankEntry('2019-05-03', 500000, '4-1000');
-        $payment = $this->bankEntry('2019-05-10', -200000, '6-1003');
-        $this->bankEntry('2019-05-30', 300000, '4-1000');
+        $deposit = $this->bankEntry('2019-05-03', 500000, '4-101');
+        $payment = $this->bankEntry('2019-05-10', -200000, '6-103');
+        $this->bankEntry('2019-05-30', 300000, '4-101');
         $this->line('2019-05-04', 'TRSF CUST', 500000);
         $this->line('2019-05-10', 'TRSF SEWA', -200000);
         $this->line('2019-05-20', 'SETORAN LAIN', 750000);
@@ -137,13 +137,13 @@ class BankReconciliationApiTest extends TestCase
             ->assertJsonPath('data.journals.0.entry_date', '2019-05-31')
             ->json('data.journals.0');
         $lines = collect($entry['lines']);
-        $this->assertEquals(6500, $lines->firstWhere('account_code', '6-1012')['debit']);
-        $this->assertEquals(6500, $lines->firstWhere('account_code', '1-1001')['credit']);
+        $this->assertEquals(6500, $lines->firstWhere('account_code', '6-112')['debit']);
+        $this->assertEquals(6500, $lines->firstWhere('account_code', '1-102')['credit']);
 
         $entry = $this->postJson(self::URL."/lines/{$interest}/post-adjustment")->assertCreated()->json('data.journals.0');
         $lines = collect($entry['lines']);
-        $this->assertEquals(1200, $lines->firstWhere('account_code', '1-1001')['debit']);
-        $this->assertEquals(1200, $lines->firstWhere('account_code', '4-3000')['credit']);
+        $this->assertEquals(1200, $lines->firstWhere('account_code', '1-102')['debit']);
+        $this->assertEquals(1200, $lines->firstWhere('account_code', '4-201')['credit']);
 
         $this->assertNotNull(BankStatementLine::find($charge)->journal_item_id);
         $this->postJson(self::URL."/lines/{$charge}/unmatch")->assertStatus(422);
@@ -153,9 +153,9 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_report_reconciles_the_statement_with_the_books(): void
     {
-        $this->bankEntry('2019-05-03', 500000, '4-1000');
-        $this->bankEntry('2019-05-10', -200000, '6-1003');
-        $this->bankEntry('2019-05-30', 300000, '4-1000');
+        $this->bankEntry('2019-05-03', 500000, '4-101');
+        $this->bankEntry('2019-05-10', -200000, '6-103');
+        $this->bankEntry('2019-05-30', 300000, '4-101');
         $this->line('2019-05-04', 'TRSF CUST', 500000);
         $this->line('2019-05-10', 'TRSF SEWA', -200000);
         $charge = $this->line('2019-05-31', 'BIAYA ADM', -6500);
@@ -183,7 +183,7 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_an_entry_and_its_reversal_are_tagged_as_a_pair_but_still_listed(): void
     {
-        $item = JournalItem::with('account')->findOrFail($this->bankEntry('2018-03-05', 400000, '3-1000'));
+        $item = JournalItem::with('account')->findOrFail($this->bankEntry('2018-03-05', 400000, '3-101'));
         $capital = JournalItem::with('account')->where('journal_entry_id', $item->journal_entry_id)->where('id', '!=', $item->id)->firstOrFail();
         $reversal = app(AccountingEngine::class)->createEntry('TEST_REVERSAL', 'BR-'.uniqid(), 'Pembalik uji', [
             ['account_id' => $capital->account_id, 'debit' => 400000],
@@ -200,7 +200,7 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_a_ledger_line_matches_only_one_statement_line(): void
     {
-        $deposit = $this->bankEntry('2019-05-03', 500000, '4-1000');
+        $deposit = $this->bankEntry('2019-05-03', 500000, '4-101');
         $first = $this->line('2019-05-04', 'TRSF CUST', 500000);
         $second = $this->line('2019-05-05', 'TRSF CUST 2', 500000);
 
@@ -211,13 +211,13 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_one_settlement_credit_matches_several_qris_sales_across_month_end(): void
     {
-        $a = $this->bankEntry('2019-05-30', 100000.50, '4-1000');
-        $b = $this->bankEntry('2019-05-31', 200000, '4-1000');
-        $c = $this->bankEntry('2019-06-01', 50000, '4-1000');
-        $refund = $this->bankEntry('2019-06-01', -50000, '6-1003');
+        $a = $this->bankEntry('2019-05-30', 100000.50, '4-101');
+        $b = $this->bankEntry('2019-05-31', 200000, '4-101');
+        $c = $this->bankEntry('2019-06-01', 50000, '4-101');
+        $refund = $this->bankEntry('2019-06-01', -50000, '6-103');
         // Mutasi Mei yang sudah cocok menjadikan Mei awal rekonsiliasi.
         $this->postJson(self::URL.'/lines/'.$this->line('2019-05-04', 'TRSF CUST', 500000).'/match', [
-            'journal_item_id' => $this->bankEntry('2019-05-03', 500000, '4-1000'),
+            'journal_item_id' => $this->bankEntry('2019-05-03', 500000, '4-101'),
         ])->assertOk();
         $content = "tanggal;keterangan;jumlah\n2019-06-02;MIDTRANS SETTLEMENT;350000.50\n";
         $this->post(self::URL.'/import', ['file' => $this->csv($content)], ['Accept' => 'application/json'])->assertCreated();
@@ -263,8 +263,8 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_group_match_refuses_an_item_already_taken(): void
     {
-        $a = $this->bankEntry('2019-05-30', 100000, '4-1000');
-        $b = $this->bankEntry('2019-05-31', 200000, '4-1000');
+        $a = $this->bankEntry('2019-05-30', 100000, '4-101');
+        $b = $this->bankEntry('2019-05-31', 200000, '4-101');
         $single = $this->line('2019-05-30', 'TRSF A', 100000);
         $group = $this->line('2019-06-01', 'SETORAN GABUNGAN', 300000);
         $this->postJson(self::URL."/lines/{$single}/match", ['journal_item_id' => $a])->assertOk();
@@ -287,9 +287,9 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_a_past_month_stays_reconciled_after_its_items_clear_next_month(): void
     {
-        $this->bankEntry('2019-05-03', 500000, '4-1000');
-        $late = $this->bankEntry('2019-05-30', 300000, '4-1000');
-        $juneCharge = $this->bankEntry('2019-06-01', -6500, '6-1012');
+        $this->bankEntry('2019-05-03', 500000, '4-101');
+        $late = $this->bankEntry('2019-05-30', 300000, '4-101');
+        $juneCharge = $this->bankEntry('2019-06-01', -6500, '6-112');
         $this->line('2019-05-04', 'TRSF CUST', 500000);
         $mayCharge = $this->line('2019-05-31', 'BIAYA ADM', -6500);
         $juneDeposit = $this->line('2019-06-02', 'SETORAN 30 MEI', 300000);
@@ -319,7 +319,7 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_opening_balance_lines_cannot_be_matched(): void
     {
-        $opening = $this->bankEntry('2019-05-01', 500000, '3-1000', 'ACCOUNT_OPENING');
+        $opening = $this->bankEntry('2019-05-01', 500000, '3-101', 'ACCOUNT_OPENING');
         $lineId = $this->line('2019-05-04', 'SALDO', 500000);
 
         $this->postJson(self::URL."/lines/{$lineId}/match", ['journal_item_id' => $opening])
@@ -328,10 +328,10 @@ class BankReconciliationApiTest extends TestCase
 
     public function test_auto_match_skips_ambiguous_candidates_and_respects_the_three_day_window(): void
     {
-        $this->bankEntry('2019-05-03', 400000, '4-1000');
-        $this->bankEntry('2019-05-05', 400000, '4-1000');
-        $threeDays = $this->bankEntry('2019-05-10', 150000, '4-1000');
-        $this->bankEntry('2019-05-20', 250000, '4-1000');
+        $this->bankEntry('2019-05-03', 400000, '4-101');
+        $this->bankEntry('2019-05-05', 400000, '4-101');
+        $threeDays = $this->bankEntry('2019-05-10', 150000, '4-101');
+        $this->bankEntry('2019-05-20', 250000, '4-101');
         $ambiguous = $this->line('2019-05-04', 'DUA KANDIDAT', 400000);
         $this->line('2019-05-13', 'TIGA HARI', 150000);
         $fourDays = $this->line('2019-05-24', 'EMPAT HARI', 250000);

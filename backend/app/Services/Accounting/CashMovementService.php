@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Mutasi kas oleh pemilik, masing-masing satu jurnal bernomor KAS-YYYYMM-####:
- * setor kas laci ke bank (1-1000 → 1-1001), prive (Dr 3-3000) dan setoran modal (Cr 3-1000).
+ * setor kas laci ke bank (1-101 → 1-102), prive (Dr 3-103) dan setoran modal (Cr 3-101).
  * Koreksi lewat jurnal penyesuaian manual (akun-akun ini bukan akun kontrol).
  */
 class CashMovementService
@@ -22,13 +22,13 @@ class CashMovementService
         'CAPITAL' => 'CAPITAL_INJECTION',
     ];
 
-    public const CASH = '1-1000';
+    public const CASH = '1-101';
 
-    public const BANK = '1-1001';
+    public const BANK = '1-102';
 
-    public const DRAWINGS = '3-3000';
+    public const DRAWINGS = '3-103';
 
-    public const CAPITAL = '3-1000';
+    public const CAPITAL = '3-101';
 
     public function __construct(private readonly AccountingEngine $engine)
     {

@@ -10,7 +10,7 @@ use Tests\TestCase;
 
 /**
  * Setiap jalur yang mengubah stok/biaya di luar penjualan & pembelian harus menjaga
- * saldo buku 1-2000 tetap sama dengan nilai FIFO.
+ * saldo buku 1-104 tetap sama dengan nilai FIFO.
  */
 class InventoryAdjustmentJournalTest extends TestCase
 {
@@ -52,7 +52,7 @@ class InventoryAdjustmentJournalTest extends TestCase
             'product_id' => $product->id, 'field' => 'opening_stock', 'value' => 3, 'month' => '2026-09',
         ])->assertOk()->assertJsonPath('data.stok_awal', 3)->assertJsonPath('data.product_quantity', 3);
 
-        $this->assertEquals(1200000, collect($res->json('data.journal.lines'))->firstWhere('account_code', '5-2000')['debit']);
+        $this->assertEquals(1200000, collect($res->json('data.journal.lines'))->firstWhere('account_code', '5-102')['debit']);
         $this->assertSame(3, (int) $product->batches()->sum('remaining_qty'));
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
@@ -73,7 +73,7 @@ class InventoryAdjustmentJournalTest extends TestCase
         ])->assertOk();
 
         $lines = collect($res->json('data.journal.lines'));
-        $this->assertEquals(200000, $lines->firstWhere('account_code', '1-2000')['debit']);
+        $this->assertEquals(200000, $lines->firstWhere('account_code', '1-104')['debit']);
         $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
     }
 }

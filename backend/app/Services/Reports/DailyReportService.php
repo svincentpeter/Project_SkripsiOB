@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  * ringkasan sesi kasir. Hanya membaca; tidak membukukan jurnal.
  *
  * Angka uang dibaca dari jurnal POSTED dengan klasifikasi yang sama dengan Laba Rugi, sehingga jumlah rekap
- * sebulan sama dengan laba rugi bulan itu dan mutasi kas sama dengan perubahan saldo 1-1000/1-1001.
+ * sebulan sama dengan laba rugi bulan itu dan mutasi kas sama dengan perubahan saldo 1-101/1-102.
  * Tabel penjualan hanya dipakai untuk jumlah nota, unit ban, bauran metode bayar dan rincian per nota/kasir.
  */
 final class DailyReportService
@@ -32,7 +32,7 @@ final class DailyReportService
     public const MAX_DAYS = 92;
 
     /** Retur penjualan (sub-proyek 3): akun kontra-pendapatan yang juga dilaporkan terpisah. */
-    public const SALES_RETURN = '4-9100';
+    public const SALES_RETURN = '4-902';
 
     /** Kelompok metode bayar di laporan; TRANSFER dan TRANSFER_BCA sama-sama masuk bank. */
     public const PAYMENT_GROUPS = ['TUNAI' => 'TUNAI', 'TRANSFER' => 'TRANSFER', 'TRANSFER_BCA' => 'TRANSFER', 'QRIS' => 'QRIS'];
@@ -114,8 +114,8 @@ final class DailyReportService
 
         return array_map(function (string $code) use ($before, $after, $names, $lines) {
             $mine = $lines->where('code', $code);
-            $opening = $mine->where('reference_type', OpeningBalanceService::REFERENCE_TYPE);
-            $moves = $mine->where('reference_type', '!=', OpeningBalanceService::REFERENCE_TYPE);
+            $opening = $mine->whereIn('reference_type', OpeningBalanceService::OPENING_TYPES);
+            $moves = $mine->whereNotIn('reference_type', OpeningBalanceService::OPENING_TYPES);
 
             return [
                 'code' => $code,
@@ -132,7 +132,7 @@ final class DailyReportService
     private static function cashMovements(string $date): array
     {
         return self::cashLines($date)
-            ->where('reference_type', '!=', OpeningBalanceService::REFERENCE_TYPE)
+            ->whereNotIn('reference_type', OpeningBalanceService::OPENING_TYPES)
             ->groupBy('reference_type')
             ->map(fn (Collection $group, string $type) => [
                 'reference_type' => $type,

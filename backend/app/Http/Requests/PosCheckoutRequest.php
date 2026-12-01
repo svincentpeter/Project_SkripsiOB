@@ -20,11 +20,14 @@ class PosCheckoutRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'customer_id' => 'nullable|integer|exists:customers,id',
             'customer_name' => 'nullable|string|max:100',
             'customer_phone' => 'nullable|string|max:30',
             'vehicle_plate' => 'nullable|string|max:30',
             'vehicle_model' => 'nullable|string|max:60',
             'notes' => 'nullable|string|max:500',
+            'transaction_tag' => ['nullable', Rule::in(['regular', 'bon', 'dp'])],
+            'due_date' => 'nullable|date',
             'items' => 'required|array|min:1',
             'items.*.type' => ['required', Rule::in(['PRODUCT', 'SERVICE'])],
             'items.*.product_id' => 'nullable|integer',

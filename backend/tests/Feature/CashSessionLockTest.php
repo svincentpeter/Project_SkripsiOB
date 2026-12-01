@@ -70,8 +70,8 @@ class CashSessionLockTest extends TestCase
     }
 
     /**
-     * Insert journal_items 1-1000 mengambil kunci S FK pada baris akun 1-1000. requireOpen() memegang kunci S itu
-     * sejak awal, jadi close() (X akun 1-1000 lalu X baris shift) antre di langkah pertamanya, bukan membentuk siklus.
+     * Insert journal_items 1-101 mengambil kunci S FK pada baris akun 1-101. requireOpen() memegang kunci S itu
+     * sejak awal, jadi close() (X akun 1-101 lalu X baris shift) antre di langkah pertamanya, bukan membentuk siklus.
      */
     public function test_require_open_holds_the_drawer_account_lock(): void
     {
@@ -83,7 +83,7 @@ class CashSessionLockTest extends TestCase
             $other->beginTransaction();
             try {
                 $other->table('accounts')->where('account_code', CashSessionService::CASH)->lockForUpdate()->first();
-                $this->fail('requireOpen() tidak memegang kunci S akun 1-1000.');
+                $this->fail('requireOpen() tidak memegang kunci S akun 1-101.');
             } catch (PDOException $e) {
                 $this->assertStringContainsString('Lock wait timeout', $e->getMessage());
             } finally {

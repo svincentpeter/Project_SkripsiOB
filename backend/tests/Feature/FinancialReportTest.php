@@ -26,12 +26,12 @@ class FinancialReportTest extends TestCase
     private function postMarchActivity(): void
     {
         $this->postJournal('2021-03-10', [
-            ['1-1000', 950000, 0], ['4-9000', 50000, 0], ['6-1009', 7000, 0],
-            ['4-1000', 0, 900000], ['4-1001', 0, 100000], ['4-2000', 0, 7000],
+            ['1-101', 950000, 0], ['4-901', 50000, 0], ['6-109', 7000, 0],
+            ['4-101', 0, 900000], ['4-102', 0, 100000], ['4-103', 0, 7000],
         ]);
-        $this->postJournal('2021-03-10', [['5-1000', 600000, 0], ['1-2000', 0, 600000]]);
-        $this->postJournal('2021-03-20', [['5-2000', 20000, 0], ['1-2000', 0, 20000]]);
-        $this->postJournal('2021-03-25', [['6-1001', 100000, 0], ['1-1000', 0, 100000]]);
+        $this->postJournal('2021-03-10', [['5-101', 600000, 0], ['1-104', 0, 600000]]);
+        $this->postJournal('2021-03-20', [['5-102', 20000, 0], ['1-104', 0, 20000]]);
+        $this->postJournal('2021-03-25', [['6-102', 100000, 0], ['1-101', 0, 100000]]);
     }
 
     private function amount(array $section, ?string $code): float
@@ -52,27 +52,27 @@ class FinancialReportTest extends TestCase
         $is = app(FinancialReportService::class)->incomeStatement('2021-03-01', '2021-03-31');
 
         $this->assertEquals(1007000, $is['revenue']['total']);
-        $this->assertEquals(7000, $this->amount($is['revenue'], '4-2000'));
+        $this->assertEquals(7000, $this->amount($is['revenue'], '4-103'));
         $this->assertEquals(50000, $is['contra_revenue']['total']);
         $this->assertEquals(957000, $is['net_revenue']);
-        $this->assertEquals(20000, $this->amount($is['cost_of_sales'], '5-2000'));
+        $this->assertEquals(20000, $this->amount($is['cost_of_sales'], '5-102'));
         $this->assertEquals(620000, $is['cost_of_sales']['total']);
         $this->assertEquals(337000, $is['gross_profit']);
-        $this->assertEquals(7000, $this->amount($is['operating_expenses'], '6-1009'));
+        $this->assertEquals(7000, $this->amount($is['operating_expenses'], '6-109'));
         $this->assertEquals(230000, $is['net_income']);
     }
 
     public function test_bank_interest_is_other_income_below_operating_expenses(): void
     {
         $this->postMarchActivity();
-        $this->postJournal('2021-03-31', [['1-1001', 12500, 0], ['4-3000', 0, 12500]], 'BANK_RECON_ADJUSTMENT');
+        $this->postJournal('2021-03-31', [['1-102', 12500, 0], ['4-201', 0, 12500]], 'BANK_RECON_ADJUSTMENT');
 
         $is = app(FinancialReportService::class)->incomeStatement('2021-03-01', '2021-03-31');
 
         // Bunga tidak menambah pendapatan usaha maupun laba kotor, hanya laba bersih.
         $this->assertEquals(1007000, $is['revenue']['total']);
         $this->assertEquals(337000, $is['gross_profit']);
-        $this->assertEquals(12500, $this->amount($is['other_income'], '4-3000'));
+        $this->assertEquals(12500, $this->amount($is['other_income'], '4-201'));
         $this->assertEquals(242500, $is['net_income']);
         $this->assertEquals(0, app(FinancialReportService::class)->equityChanges('2021-03-01', '2021-03-31')['difference']);
     }
@@ -82,25 +82,25 @@ class FinancialReportTest extends TestCase
         $reports = app(FinancialReportService::class);
         $before = $reports->balanceSheet('2021-03-31');
 
-        $this->postJournal('2021-03-05', [['1-1001', 200000, 0], ['2-1004', 0, 200000]], 'BOOKING_DP');
+        $this->postJournal('2021-03-05', [['1-102', 200000, 0], ['2-103', 0, 200000]], 'BOOKING_DP');
         $this->postMarchActivity();
 
         $after = $reports->balanceSheet('2021-03-31');
         $this->assertTrue($after['is_balanced']);
         $this->assertEquals(0, $after['difference']);
-        $this->assertEquals(200000, $this->amount($after['liabilities'], '2-1004') - $this->amount($before['liabilities'], '2-1004'));
+        $this->assertEquals(200000, $this->amount($after['liabilities'], '2-103') - $this->amount($before['liabilities'], '2-103'));
         $this->assertEquals(230000, $this->amount($after['equity'], null) - $this->amount($before['equity'], null));
     }
 
     public function test_general_ledger_starts_from_the_balance_before_the_period(): void
     {
         $reports = app(FinancialReportService::class);
-        $baseline = $reports->generalLedger('1-1000', '2021-03-01', '2021-03-31');
+        $baseline = $reports->generalLedger('1-101', '2021-03-01', '2021-03-31');
 
-        $this->postJournal('2021-02-10', [['1-1000', 500000, 0], ['3-1000', 0, 500000]]);
-        $this->postJournal('2021-03-12', [['1-1000', 100000, 0], ['4-1000', 0, 100000]]);
+        $this->postJournal('2021-02-10', [['1-101', 500000, 0], ['3-101', 0, 500000]]);
+        $this->postJournal('2021-03-12', [['1-101', 100000, 0], ['4-101', 0, 100000]]);
 
-        $ledger = $reports->generalLedger('1-1000', '2021-03-01', '2021-03-31');
+        $ledger = $reports->generalLedger('1-101', '2021-03-01', '2021-03-31');
         $this->assertEquals(500000, $ledger['opening_balance'] - $baseline['opening_balance']);
         $mutation = collect($ledger['mutations'])->firstWhere('date', '2021-03-12');
         $this->assertEquals(100000, $mutation['debit']);
@@ -115,14 +115,14 @@ class FinancialReportTest extends TestCase
 
         $this->assertTrue($tb['is_balanced']);
         $codes = array_column($tb['accounts'], 'account_code');
-        foreach (['2-1004', '4-2000', '5-2000', '6-1009'] as $code) {
+        foreach (['2-103', '4-103', '5-102', '6-109'] as $code) {
             $this->assertContains($code, $codes);
         }
     }
 
     public function test_equity_changes_reconcile(): void
     {
-        $this->postJournal('2021-03-02', [['1-1001', 1000000, 0], ['3-1000', 0, 1000000]]);
+        $this->postJournal('2021-03-02', [['1-102', 1000000, 0], ['3-101', 0, 1000000]]);
         $this->postMarchActivity();
 
         $eq = app(FinancialReportService::class)->equityChanges('2021-03-01', '2021-03-31');
@@ -156,6 +156,6 @@ class FinancialReportTest extends TestCase
         $this->actingAsRole('KASIR');
         $this->getJson('/api/v1/accounting/financial-statements')->assertForbidden();
         $this->getJson('/api/v1/accounting/trial-balance')->assertForbidden();
-        $this->getJson('/api/v1/accounting/general-ledger?account_code=1-1000')->assertForbidden();
+        $this->getJson('/api/v1/accounting/general-ledger?account_code=1-101')->assertForbidden();
     }
 }

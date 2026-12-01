@@ -7,13 +7,14 @@ use App\Models\JournalEntry;
 use App\Models\Purchase;
 use App\Models\PurchasePayment;
 use App\Models\User;
+use App\Services\Accounting\OpeningSubledgerService;
 use App\Services\AccountingEngine;
 use App\Services\JournalDraft;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Pelunasan hutang supplier dari faktur pembelian TEMPO (Dr 2-1000 / Cr kas atau bank).
+ * Pelunasan hutang supplier dari faktur pembelian TEMPO (Dr 2-101 / Cr kas atau bank).
  */
 class PayableService
 {
@@ -31,6 +32,10 @@ class PayableService
             if ($purchase->payment_method !== 'TEMPO' || in_array($purchase->status, ['LUNAS', 'BATAL'], true)) {
                 throw new PosRuleException("Faktur {$purchase->purchase_number} tidak memiliki hutang terbuka.");
             }
+            if (str_starts_with((string) $purchase->purchase_number, OpeningSubledgerService::PAYABLE_PREFIX.'-')
+                && $purchase->journal_entry_number === null) {
+                throw new PosRuleException("Saldo awal utang {$purchase->purchase_number} belum disinkronkan ke COA. Klik Sinkron ke COA terlebih dahulu sebelum mencatat pembayaran.");
+            }
 
             $amount = round((float) $data['amount'], 2);
             $remaining = $purchase->remaining();
@@ -43,12 +48,12 @@ class PayableService
             if ($date < $invoiceDate) {
                 throw new PosRuleException("Tanggal pembayaran {$date} sebelum tanggal faktur {$invoiceDate}.");
             }
-            $isOwnerDirect = $data['account_code'] === '3-1000';
+            $isOwnerDirect = $data['account_code'] === '3-101';
             $creditNote = $isOwnerDirect
                 ? "Pelunasan hutang {$purchase->purchase_number} dibayar langsung oleh Owner (setoran modal)"
                 : "Pembayaran hutang {$purchase->purchase_number}";
             $journal = (new JournalDraft())
-                ->debit('2-1000', $amount, "Pelunasan hutang {$purchase->supplier_name} ({$purchase->purchase_number})")
+                ->debit('2-101', $amount, "Pelunasan hutang {$purchase->supplier_name} ({$purchase->purchase_number})")
                 ->credit($data['account_code'], $amount, $creditNote)
                 ->post($this->engine, 'DEBT_PAYMENT', $purchase->purchase_number, "Pelunasan hutang supplier {$purchase->supplier_name}".($isOwnerDirect ? ' via dana Owner' : '').(! empty($data['notes']) ? " ({$data['notes']})" : ''), $date);
 
@@ -83,6 +88,9 @@ class PayableService
             $open = Purchase::where('supplier_id', $supplierId)
                 ->where('payment_method', 'TEMPO')
                 ->whereNotIn('status', ['LUNAS', 'BATAL'])
+                ->where(fn ($q) => $q
+                    ->where('purchase_number', 'not like', OpeningSubledgerService::PAYABLE_PREFIX.'-%')
+                    ->orWhereNotNull('journal_entry_number'))
                 ->orderBy('due_date')->orderBy('id')
                 ->lockForUpdate()
                 ->get();

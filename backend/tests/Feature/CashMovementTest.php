@@ -11,7 +11,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
 /**
- * Mutasi kas pemilik: setor kas laci ke bank, prive (3-3000) dan setoran modal (3-1000).
+ * Mutasi kas pemilik: setor kas laci ke bank, prive (3-103) dan setoran modal (3-101).
  * Angka laporan dibandingkan sebelum/sesudah karena DB test berisi sisa data test lain.
  */
 class CashMovementTest extends TestCase
@@ -46,7 +46,7 @@ class CashMovementTest extends TestCase
     private function priveLine(): float
     {
         foreach (app(FinancialReportService::class)->balanceSheet(self::TO)['equity']['lines'] as $line) {
-            if ($line['code'] === '3-3000') {
+            if ($line['code'] === '3-103') {
                 return (float) $line['amount'];
             }
         }
@@ -63,8 +63,8 @@ class CashMovementTest extends TestCase
         $this->assertSame('CASH_DEPOSIT', $journal['reference_type']);
         $this->assertStringStartsWith('KAS-202106-', $journal['reference_id']);
         $lines = $this->lines($journal);
-        $this->assertEquals(300000, $lines['1-1001']['debit']);
-        $this->assertEquals(300000, $lines['1-1000']['credit']);
+        $this->assertEquals(300000, $lines['1-102']['debit']);
+        $this->assertEquals(300000, $lines['1-101']['credit']);
 
         $after = $this->cashFlow();
         $this->assertEquals($before['net_change'], $after['net_change']);
@@ -80,12 +80,12 @@ class CashMovementTest extends TestCase
         $eqBefore = $this->equity();
         $priveBefore = $this->priveLine();
 
-        $journal = $this->move(['type' => 'DRAWING', 'account_code' => '1-1001', 'amount' => 200000])->assertCreated()->json('data');
+        $journal = $this->move(['type' => 'DRAWING', 'account_code' => '1-102', 'amount' => 200000])->assertCreated()->json('data');
 
         $this->assertSame('OWNER_DRAWING', $journal['reference_type']);
         $lines = $this->lines($journal);
-        $this->assertEquals(200000, $lines['3-3000']['debit']);
-        $this->assertEquals(200000, $lines['1-1001']['credit']);
+        $this->assertEquals(200000, $lines['3-103']['debit']);
+        $this->assertEquals(200000, $lines['1-102']['credit']);
 
         $this->assertEquals($cfBefore['financing']['equity'] - 200000, $this->cashFlow()['financing']['equity']);
         $eq = $this->equity();
@@ -100,12 +100,12 @@ class CashMovementTest extends TestCase
         $cfBefore = $this->cashFlow();
         $eqBefore = $this->equity();
 
-        $journal = $this->move(['type' => 'CAPITAL', 'account_code' => '1-1000', 'amount' => 500000])->assertCreated()->json('data');
+        $journal = $this->move(['type' => 'CAPITAL', 'account_code' => '1-101', 'amount' => 500000])->assertCreated()->json('data');
 
         $this->assertSame('CAPITAL_INJECTION', $journal['reference_type']);
         $lines = $this->lines($journal);
-        $this->assertEquals(500000, $lines['1-1000']['debit']);
-        $this->assertEquals(500000, $lines['3-1000']['credit']);
+        $this->assertEquals(500000, $lines['1-101']['debit']);
+        $this->assertEquals(500000, $lines['3-101']['credit']);
 
         $this->assertEquals($cfBefore['financing']['equity'] + 500000, $this->cashFlow()['financing']['equity']);
         $eq = $this->equity();

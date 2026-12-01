@@ -16,6 +16,7 @@ class PurchaseController extends Controller
     {
         $purchases = Purchase::with('batches.product')
             ->when($request->input('status', 'all') === 'open', fn ($q) => $q->where('payment_method', 'TEMPO')->whereNotIn('status', ['LUNAS', 'BATAL']))
+            ->when($request->input('kind') === 'receipts', fn ($q) => $q->where('purchase_number', 'not like', \App\Services\Accounting\OpeningSubledgerService::PAYABLE_PREFIX.'-%'))
             ->orderBy('purchase_date', 'desc')->orderBy('id', 'desc')
             ->limit(500)
             ->get();
@@ -27,7 +28,7 @@ class PurchaseController extends Controller
     {
         $data = $request->validate([
             'amount' => 'required|numeric|min:1',
-            'account_code' => ['required', Rule::in(['1-1000', '1-1001', '3-1000'])],
+            'account_code' => ['required', Rule::in(['1-101', '1-102', '3-101'])],
             'payment_date' => 'nullable|date|before_or_equal:today',
             'notes' => 'nullable|string|max:255',
         ], ['payment_date.before_or_equal' => 'Tanggal pembayaran tidak boleh melebihi hari ini.']);
@@ -47,7 +48,7 @@ class PurchaseController extends Controller
             'product_id' => 'nullable|integer|exists:products,id',
             'quantity' => 'required|integer|min:1',
             'reason' => 'required|string|min:5|max:255',
-            'refund_account_code' => ['nullable', Rule::in(['1-1000', '1-1001'])],
+            'refund_account_code' => ['nullable', Rule::in(['1-101', '1-102'])],
         ]);
         $out = $returns->returnGoods(
             $id,
