@@ -30,6 +30,7 @@ export function isScreenPermittedForRole(
       return (
         !!roleConfig.accounting_hub ||
         !!roleConfig.accounts_payable ||
+        !!roleConfig.accounts_receivable ||
         !!roleConfig.cash_session_approve ||
         !!roleConfig.cash_movement ||
         !!roleConfig.fixed_assets ||
@@ -41,6 +42,8 @@ export function isScreenPermittedForRole(
       return !!roleConfig.role_settings;
     case 'daily_reports':
       return !!roleConfig.daily_reports;
+    case 'owner_approvals':
+      return false;
     default:
       return true;
   }

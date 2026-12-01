@@ -91,6 +91,7 @@ export type InventorySubView = 'katalog' | 'penerimaan' | 'margin_merek' | 'buku
 
 interface InventoryScreenProps {
   initialSubView?: InventorySubView;
+  defaultPpnPercent?: number;
   unreviewedPriceAuditCount?: number;
   onPriceAuditReviewed?: () => void;
   products: ProductItem[];
@@ -107,7 +108,7 @@ interface InventoryScreenProps {
   onDeleteOrDeactivateProduct?: (productId: string) => void;
   onStockOpname: (items: { product_id: number; physical_qty: number }[], notes: string) => Promise<boolean>;
   onServerChanged?: (journal?: ApiJournal | null) => void;
-  /** Nilai FIFO vs saldo buku 1-2000. */
+  /** Nilai FIFO vs saldo buku 1-104. */
   ledgerValuation?: InventoryValuation | null;
   onPostOpeningBalance?: () => void;
   /** Retur pembelian / batal penerimaan (izin purchase_return). */
@@ -134,6 +135,7 @@ interface InventoryScreenProps {
 
 export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   initialSubView,
+  defaultPpnPercent = 11,
   unreviewedPriceAuditCount = 0,
   onPriceAuditReviewed,
   products,
@@ -779,7 +781,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               }`}
             >
               <span>
-                Nilai FIFO <strong>{formatRupiah(ledgerValuation.fifo_value)}</strong> · Saldo buku 1-2000{' '}
+                Nilai FIFO <strong>{formatRupiah(ledgerValuation.fifo_value)}</strong> · Saldo buku 1-104{' '}
                 <strong>{formatRupiah(ledgerValuation.ledger_balance)}</strong> ·{' '}
                 {Math.abs(ledgerValuation.difference) < 1
                   ? 'Selaras dengan buku besar'
@@ -1322,6 +1324,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
           products={products}
           suppliers={suppliers}
           categories={categories}
+          defaultPpnPercent={defaultPpnPercent}
           initialProductToAdd={pendingRestockProduct}
           onConsumeInitialProduct={() => setPendingRestockProduct(null)}
           onBackToList={() => setActiveSubView('stok_mutasi')}

@@ -27,31 +27,31 @@ const ACCOUNT_TYPE_META: Record<
 > = {
   ASSET: {
     label: 'Aset (Harta)',
-    prefixHint: '1-xxxx (1-1xxx Lancar, 1-3xxx Tetap)',
+    prefixHint: '1-xxx (1-1xx Lancar, 1-2xx Tetap)',
     defaultNormal: 'DEBIT',
     badgeCls: 'bg-blue-50 text-blue-700 border-blue-200',
   },
   LIABILITY: {
-    label: 'Kewajiban (Hutang)',
-    prefixHint: '2-xxxx',
+    label: 'Kewajiban (Utang)',
+    prefixHint: '2-xxx',
     defaultNormal: 'CREDIT',
     badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   EQUITY: {
     label: 'Ekuitas (Modal)',
-    prefixHint: '3-xxxx (Prive bersaldo normal Debit)',
+    prefixHint: '3-xxx (Prive bersaldo normal Debit)',
     defaultNormal: 'CREDIT',
     badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   REVENUE: {
     label: 'Pendapatan',
-    prefixHint: '4-xxxx (4-9xxx Kontra bersaldo Debit)',
+    prefixHint: '4-xxx (4-9xx Kontra bersaldo Debit)',
     defaultNormal: 'CREDIT',
     badgeCls: 'bg-cyan-50 text-cyan-800 border-cyan-200',
   },
   EXPENSE: {
     label: 'HPP & Beban',
-    prefixHint: '5-xxxx (HPP) atau 6-xxxx (Beban Operasional)',
+    prefixHint: '5-xxx (HPP) atau 6-xxx (Beban Operasional)',
     defaultNormal: 'DEBIT',
     badgeCls: 'bg-rose-50 text-rose-700 border-rose-200',
   },
@@ -122,8 +122,8 @@ export const ChartOfAccountsTab: React.FC<ChartOfAccountsTabProps> = ({
     const code = accountCode.trim();
     const name = accountName.trim();
 
-    if (!/^[1-6]-\d{4}$/.test(code)) {
-      setFormError('Format kode akun harus seperti 1-1010 atau 6-1020 (awalan 1–6, tanda hubung, 4 digit).');
+    if (!/^[1-6]-\d{3}$/.test(code)) {
+      setFormError('Format kode akun harus seperti 1-110 atau 6-120 (awalan 1–6, tanda hubung, 3 digit).');
       return;
     }
     if (!name) {
@@ -535,7 +535,7 @@ export const ChartOfAccountsTab: React.FC<ChartOfAccountsTabProps> = ({
                     disabled={isStructuralLocked}
                     value={accountCode}
                     onChange={(e) => setAccountCode(e.target.value)}
-                    placeholder="6-1020"
+                    placeholder="6-120"
                     className="w-full h-9 px-3 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-500"
                   />
                 </div>

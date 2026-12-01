@@ -102,16 +102,16 @@ export const inventoryApi = {
       )
     ).data,
 
-  // Hutang supplier
-  listPurchases: async (status: 'open' | 'all' = 'all') =>
-    (await apiClient.get<Envelope<ApiPurchase[]>>('/purchases', { status })).data,
+  // Hutang supplier & penerimaan barang
+  listPurchases: async (status: 'open' | 'all' = 'all', kind?: 'receipts') =>
+    (await apiClient.get<Envelope<ApiPurchase[]>>('/purchases', kind ? { status, kind } : { status })).data,
   payPurchase: async (id: string | number, payload: { amount: number; account_code: string; payment_date?: string; notes?: string }) =>
     (await apiClient.post<Envelope<{ purchase: ApiPurchase; journal: ApiJournal }>>(`/purchases/${id}/payments`, payload)).data,
 
   // Retur pembelian & pembatalan penerimaan barang
   returnPurchase: async (
     id: string | number,
-    payload: { product_id?: number; quantity: number; reason: string; refund_account_code?: '1-1000' | '1-1001' }
+    payload: { product_id?: number; quantity: number; reason: string; refund_account_code?: '1-101' | '1-102' }
   ) =>
     (
       await apiClient.post<Envelope<{ purchase: ApiPurchase; purchase_return: ApiPurchaseReturn; journal: ApiJournal | null }>>(

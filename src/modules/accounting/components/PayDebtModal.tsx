@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { X, CreditCard, Building2, Wallet, CheckCircle2, AlertCircle, UserCheck } from 'lucide-react';
 import { DebtPaymentInput, PayableInvoice } from '../../../shared/types';
-import { formatRupiah, parseRupiahInput } from '../../../shared/utils/formatters';
+import { formatRupiah } from '../../../shared/utils/formatters';
+import { MoneyInput } from '../../../shared/components/MoneyInput';
 import { localDate } from '../../../services/accountingPeriod';
 
 interface PayDebtModalProps {
@@ -19,14 +20,14 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
 }) => {
   const [paymentDate, setPaymentDate] = useState(() => localDate());
   const [amount, setAmount] = useState<number>(invoice?.remaining_amount ?? 0);
-  const [sourceAccount, setSourceAccount] = useState<'1-1000' | '1-1001' | '3-1000'>('1-1001');
+  const [sourceAccount, setSourceAccount] = useState<'1-101' | '1-102' | '3-101'>('1-102');
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
     if (!invoice) return;
     setPaymentDate(localDate());
     setAmount(invoice.remaining_amount);
-    setSourceAccount('1-1001');
+    setSourceAccount('1-102');
     setNotes(`Pelunasan hutang pembelian ban ${invoice.supplier_name}`);
   }, [invoice]);
 
@@ -62,9 +63,9 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
 
   const isInvalidAmount = amount <= 0 || amount > invoice.remaining_amount;
   const journalHint =
-    sourceAccount === '3-1000'
-      ? 'Auto-Journaling: Dr. Hutang Dagang (2-1000) / Cr. Modal Disetor Pemilik (3-1000)'
-      : `Auto-Journaling: Dr. Hutang Dagang (2-1000) / Cr. ${sourceAccount === '1-1000' ? 'Kas Laci (1-1000)' : 'Bank BCA (1-1001)'}`;
+    sourceAccount === '3-101'
+      ? 'Auto-Journaling: Dr. Utang Usaha (2-101) / Cr. Modal Pemilik (3-101)'
+      : `Auto-Journaling: Dr. Hutang Dagang (2-101) / Cr. ${sourceAccount === '1-101' ? 'Kas Laci (1-101)' : 'Bank BCA (1-102)'}`;
 
   return (
     <div
@@ -137,13 +138,13 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
                   Bayar Lunas
                 </button>
               </div>
-              <input
-                type="text"
-                value={amount ? amount.toLocaleString('id-ID') : ''}
-                onChange={(e) => setAmount(parseRupiahInput(e.target.value))}
+              <MoneyInput
+                prefix="Rp"
+                value={amount}
+                onChange={setAmount}
                 placeholder="0"
                 required
-                className="w-full px-3 py-2 text-xs font-mono font-bold tabular-nums border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                className="w-full pr-3 py-2 text-xs font-mono font-bold text-right border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
           </div>
@@ -164,7 +165,7 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label
                   className={`p-3 rounded-xl border flex flex-col gap-1 cursor-pointer transition-all ${
-                    sourceAccount === '1-1001'
+                    sourceAccount === '1-102'
                       ? 'border-indigo-600 bg-indigo-50/70 text-indigo-900 ring-2 ring-indigo-500/20'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
@@ -177,18 +178,18 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
                     <input
                       type="radio"
                       name="sourceAccount"
-                      value="1-1001"
-                      checked={sourceAccount === '1-1001'}
-                      onChange={() => setSourceAccount('1-1001')}
+                      value="1-102"
+                      checked={sourceAccount === '1-102'}
+                      onChange={() => setSourceAccount('1-102')}
                       className="accent-indigo-600"
                     />
                   </div>
-                  <span className="text-[11px] text-slate-500 font-mono">1-1001 Bank BCA Cabang 3</span>
+                  <span className="text-[11px] text-slate-500 font-mono">1-102 Bank BCA</span>
                 </label>
 
                 <label
                   className={`p-3 rounded-xl border flex flex-col gap-1 cursor-pointer transition-all ${
-                    sourceAccount === '1-1000'
+                    sourceAccount === '1-101'
                       ? 'border-indigo-600 bg-indigo-50/70 text-indigo-900 ring-2 ring-indigo-500/20'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
@@ -196,14 +197,14 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="font-bold flex items-center gap-1.5">
                       <Wallet className="w-4 h-4 text-emerald-600" />
-                      Kas Laci Kasir
+                      Kas Laci
                     </span>
                     <input
                       type="radio"
                       name="sourceAccount"
-                      value="1-1000"
-                      checked={sourceAccount === '1-1000'}
-                      onChange={() => setSourceAccount('1-1000')}
+                      value="1-101"
+                      checked={sourceAccount === '1-101'}
+                      onChange={() => setSourceAccount('1-101')}
                       className="accent-indigo-600"
                     />
                   </div>
@@ -215,7 +216,7 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
 
               <label
                 className={`p-3 rounded-xl border flex flex-col gap-1 cursor-pointer transition-all ${
-                  sourceAccount === '3-1000'
+                  sourceAccount === '3-101'
                     ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950 ring-2 ring-emerald-500/20'
                     : 'border-slate-200 bg-white hover:bg-slate-50'
                 }`}
@@ -228,14 +229,14 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
                   <input
                     type="radio"
                     name="sourceAccount"
-                    value="3-1000"
-                    checked={sourceAccount === '3-1000'}
-                    onChange={() => setSourceAccount('3-1000')}
+                    value="3-101"
+                    checked={sourceAccount === '3-101'}
+                    onChange={() => setSourceAccount('3-101')}
                     className="accent-emerald-600"
                   />
                 </div>
                 <span className="text-[11px] text-slate-600 leading-relaxed">
-                  Dicatat sebagai tambahan <strong className="font-mono">3-1000 Modal Disetor Pemilik</strong>. Kas laci &amp; rekening bank cabang tidak berkurang.
+                  Dicatat sebagai tambahan <strong className="font-mono">3-101 Modal Pemilik</strong>. Kas laci &amp; rekening bank tidak berkurang.
                 </span>
               </label>
             </div>

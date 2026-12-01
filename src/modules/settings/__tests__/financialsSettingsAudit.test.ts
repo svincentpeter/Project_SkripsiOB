@@ -3,13 +3,13 @@ import { INITIAL_STORE_SETTINGS, INITIAL_TRANSACTIONS } from '../../../shared/da
 
 describe('Financials, Receipt & Settings SAK EMKM Audit', () => {
   it('should have complete SAK EMKM COA mapping and initial balances in INITIAL_STORE_SETTINGS', () => {
-    expect(INITIAL_STORE_SETTINGS.coa_cash_account).toBe('1-1000');
-    expect(INITIAL_STORE_SETTINGS.coa_bank_account).toBe('1-1001');
-    expect(INITIAL_STORE_SETTINGS.coa_inventory_account).toBe('1-2000');
-    expect(INITIAL_STORE_SETTINGS.coa_payable_account).toBe('2-1000');
-    expect(INITIAL_STORE_SETTINGS.coa_equity_account).toBe('3-1000');
-    expect(INITIAL_STORE_SETTINGS.coa_sales_account).toBe('4-1000');
-    expect(INITIAL_STORE_SETTINGS.coa_cogs_account).toBe('5-1000');
+    expect(INITIAL_STORE_SETTINGS.coa_cash_account).toBe('1-101');
+    expect(INITIAL_STORE_SETTINGS.coa_bank_account).toBe('1-102');
+    expect(INITIAL_STORE_SETTINGS.coa_inventory_account).toBe('1-104');
+    expect(INITIAL_STORE_SETTINGS.coa_payable_account).toBe('2-101');
+    expect(INITIAL_STORE_SETTINGS.coa_equity_account).toBe('3-101');
+    expect(INITIAL_STORE_SETTINGS.coa_sales_account).toBe('4-101');
+    expect(INITIAL_STORE_SETTINGS.coa_cogs_account).toBe('5-101');
     expect(INITIAL_STORE_SETTINGS.initial_cash_drawer).toBeGreaterThan(0);
     expect(INITIAL_STORE_SETTINGS.initial_bank_balance).toBeGreaterThan(0);
     expect(INITIAL_STORE_SETTINGS.active_fiscal_month).toBe('September');

@@ -148,8 +148,21 @@ export interface PaymentProviderSetting {
   is_active: boolean;
 }
 
-/** Setiap nota lunas saat checkout: Tunai, Transfer, QRIS, atau kombinasinya (SPLIT). */
-export type PaymentMethod = 'TUNAI' | 'TRANSFER' | 'TRANSFER_BCA' | 'QRIS' | 'SPLIT';
+/** Metode pembayaran nota POS (Reguler, Split, BON Piutang, dan DP Uang Muka). */
+export type PaymentMethod =
+  | 'TUNAI'
+  | 'TRANSFER'
+  | 'TRANSFER_BCA'
+  | 'QRIS'
+  | 'SPLIT'
+  | 'HUTANG_BON'
+  | 'DP_TUNAI'
+  | 'DP_TRANSFER'
+  | 'DP_TRANSFER_BCA'
+  | 'DP_QRIS'
+  | 'DP_SPLIT';
+
+export type TransactionTag = 'regular' | 'bon' | 'dp';
 
 export interface SplitPaymentLine {
   id: string;
@@ -195,7 +208,11 @@ export interface PosTransaction {
   fee_amount?: number;
   net_received?: number;
   notes?: string;
-  status: 'LUNAS' | 'VOID' | 'Completed';
+  status: 'LUNAS' | 'BELUM_LUNAS' | 'DP' | 'VOID' | 'Completed';
+  transaction_tag?: TransactionTag;
+  dp_applied?: number;
+  due_date?: string;
+  remaining_amount?: number;
   stock_deducted: boolean;
   is_voided?: boolean;
   void_reason?: string;
@@ -271,7 +288,7 @@ export interface ExpenseRecord {
   date: string;
   category: ExpenseCategory;
   category_id?: number;
-  category_code?: string; // e.g. "6-1001"
+  category_code?: string; // e.g. "6-102"
   amount: number;
   cash_source: CashSource;
   payment_method?: string;
@@ -335,7 +352,8 @@ export type ActiveScreen =
   | 'ledger'
   | 'financials'
   | 'settings'
-  | 'daily_reports';
+  | 'daily_reports'
+  | 'owner_approvals';
 
 export interface StoreSettings {
   store_name: string;
@@ -374,6 +392,10 @@ export interface StoreSettings {
   coa_cogs_account?: string;
   initial_cash_drawer?: number;
   initial_bank_balance?: number;
+  /** Plafon aman kas tunai di laci (Rp). Jika saldo 1-101 melebihi batas ini, muncul pengingat setor ke bank (0 = nonaktif). */
+  cash_drawer_limit?: number;
+  /** Tarif default PPN pembelian/restok dari supplier (%), mis. 11 atau 12 (tetap bisa diubah manual per faktur). */
+  default_purchase_ppn_percent?: number;
   active_fiscal_month?: string;
   active_fiscal_year?: number;
 }
@@ -499,7 +521,7 @@ export interface DebtPaymentInput {
   payable_invoice_id: string;
   payment_date: string;
   amount: number;
-  source_account_code: '1-1000' | '1-1001' | '3-1000';
+  source_account_code: '1-101' | '1-102' | '3-101';
   notes?: string;
   operator?: string;
 }
@@ -580,6 +602,10 @@ export interface TrialBalanceRow {
   opening_credit?: number;
   mutation_debit?: number;
   mutation_credit?: number;
+  unadjusted_debit?: number;
+  unadjusted_credit?: number;
+  adjustment_debit?: number;
+  adjustment_credit?: number;
   debit_balance: number;
   credit_balance: number;
 }
@@ -592,6 +618,11 @@ export interface TrialBalanceResult {
   total_opening_credit?: number;
   total_mutation_debit?: number;
   total_mutation_credit?: number;
+  total_unadjusted_debit?: number;
+  total_unadjusted_credit?: number;
+  total_adjustment_debit?: number;
+  total_adjustment_credit?: number;
+  has_adjustments?: boolean;
   total_debit: number;
   total_credit: number;
   is_balanced: boolean;
@@ -611,6 +642,7 @@ export type PermissionKey =
   | 'stock_opname'
   | 'expenses'
   | 'accounts_payable'
+  | 'accounts_receivable'
   | 'accounting_hub'
   | 'financial_reports'
   | 'fixed_assets'
@@ -683,7 +715,7 @@ export interface BalanceSheet {
 export interface EquityChanges {
   opening_equity: number;
   owner_contributions: number;
-  /** Prive pemilik (3-3000) periode ini, angka positif; disajikan sebagai pengurang ekuitas. */
+  /** Prive pemilik (3-103) periode ini, angka positif; disajikan sebagai pengurang ekuitas. */
   owner_drawings: number;
   net_income: number;
   closing_equity: number;
@@ -735,6 +767,7 @@ export interface OpeningBalanceInput {
   date: string;
   allow_additional?: boolean;
   notes?: string;
+  manual_capital?: number;
   balances: Record<string, number | undefined>;
 }
 
@@ -746,7 +779,7 @@ export interface OpeningBalanceAccountRow {
   normal_balance: 'DEBIT' | 'CREDIT';
   is_active: boolean;
   is_subledger: boolean;
-  subledger_kind: 'inventory' | 'receivables' | 'payables' | 'customer_dp' | null;
+  subledger_kind: 'inventory' | 'receivables' | 'payables' | 'fixed_assets' | 'customer_dp' | null;
   is_balancing_equity: boolean;
   can_direct_input: boolean;
   opening_debit: number;
@@ -756,6 +789,7 @@ export interface OpeningBalanceAccountRow {
 }
 
 export interface OpeningBalanceSummary {
+  cutover_date: string | null;
   has_account_opening: boolean;
   account_opening_entry: unknown | null;
   accounts: OpeningBalanceAccountRow[];
@@ -793,6 +827,15 @@ export interface OpeningBalanceSummary {
       ledger_balance: number;
       difference: number;
     };
+    fixed_assets?: {
+      count: number;
+      register_cost: number;
+      register_accumulated: number;
+      ledger_cost: number;
+      ledger_accumulated: number;
+      cost_difference: number;
+      accumulated_difference: number;
+    };
   };
   history: {
     id: number;
@@ -804,7 +847,38 @@ export interface OpeningBalanceSummary {
     total_debit: number;
     total_credit: number;
     created_by_name?: string | null;
+    is_reversed?: boolean;
+    reversed_by_entry_number?: string | null;
+    reversal_of_entry_number?: string | null;
+    can_void?: boolean;
     lines: { account_code: string; account_name: string; debit: number; credit: number; note?: string | null }[];
+  }[];
+}
+
+export interface OpeningInventoryDocument {
+  reference: string;
+  date: string | null;
+  journal_entry_number: string;
+  description: string;
+  total_value: number;
+  item_count: number;
+  total_qty: number;
+  remaining_qty: number;
+  status: 'AKTIF' | 'TERPAKAI' | 'BATAL';
+  is_reversed: boolean;
+  reversed_by: string | null;
+  can_void: boolean;
+  items: {
+    id: number;
+    batch_code: string;
+    product_id: number;
+    product_code: string | null;
+    product_name: string;
+    product_size: string | null;
+    initial_qty: number;
+    remaining_qty: number;
+    unit_cost: number;
+    total_value: number;
   }[];
 }
 
@@ -818,6 +892,147 @@ export interface OpeningInventoryInput {
   date: string;
   notes?: string;
   items: OpeningInventoryItemInput[];
+}
+
+export interface CustomerItem {
+  id: number;
+  customer_code: string;
+  customer_name: string;
+  phone: string | null;
+  address: string | null;
+  notes: string | null;
+  is_active: boolean;
+}
+
+export interface OpeningDraftItem {
+  id: number;
+  kind: 'INVENTORY' | 'RECEIVABLE' | 'PAYABLE' | 'ACCOUNT';
+  product_id: number | null;
+  product_code: string | null;
+  product_name: string | null;
+  product_size: string | null;
+  batch_code: string | null;
+  entry_date: string | null;
+  quantity: number | null;
+  unit_cost: number | null;
+  customer_id: number | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  supplier_id: number | null;
+  supplier_name: string | null;
+  invoice_number: string | null;
+  due_date: string | null;
+  account_code: string | null;
+  amount: number;
+  notes: string | null;
+}
+
+export interface OpeningDraftPreviewLine {
+  account_code: string;
+  account_name: string;
+  account_type: string;
+  debit: number;
+  credit: number;
+  note: string;
+}
+
+export interface OpeningDraftSummary {
+  inventory: OpeningDraftItem[];
+  receivables: OpeningDraftItem[];
+  payables: OpeningDraftItem[];
+  accounts: OpeningDraftItem[];
+  totals: {
+    inventory_qty: number;
+    inventory_value: number;
+    receivables_value: number;
+    payables_value: number;
+    draft_count: number;
+  };
+  preview_journal: {
+    lines: OpeningDraftPreviewLine[];
+    total_debit: number;
+    total_credit: number;
+    balancing_capital: number;
+    is_balanced: boolean;
+    can_sync: boolean;
+  };
+}
+
+export interface OpeningWorkspaceBatch {
+  id: number;
+  product_id: number;
+  product_code: string | null;
+  product_name: string;
+  product_size: string | null;
+  batch_code: string;
+  purchase_date: string | null;
+  initial_qty: number;
+  remaining_qty: number;
+  batch_cost: number;
+  subtotal: number;
+  can_delete: boolean;
+}
+
+export interface OpeningWorkspaceReceivable {
+  id: number;
+  receivable_number: string;
+  customer_id: number | null;
+  customer_name: string;
+  invoice_number: string | null;
+  receivable_date: string | null;
+  due_date: string | null;
+  total_amount: number;
+  paid_amount: number;
+  remaining_amount: number;
+  status: string;
+  is_synced: boolean;
+  can_delete: boolean;
+}
+
+export interface OpeningWorkspacePayable {
+  id: number;
+  purchase_number: string;
+  supplier_id: number | null;
+  supplier_name: string;
+  supplier_invoice: string | null;
+  purchase_date: string | null;
+  due_date: string | null;
+  total_amount: number;
+  paid_amount: number;
+  remaining_amount: number;
+  status: string;
+  is_synced: boolean;
+  can_delete: boolean;
+}
+
+export interface OpeningWorkspaceData {
+  inventory_batches: OpeningWorkspaceBatch[];
+  receivables: OpeningWorkspaceReceivable[];
+  payables: OpeningWorkspacePayable[];
+  totals: {
+    inventory_qty: number;
+    inventory_value: number;
+    receivables_value: number;
+    payables_value: number;
+    balancing_capital: number;
+  };
+  preview_journal: {
+    lines: OpeningDraftPreviewLine[];
+    total_debit: number;
+    total_credit: number;
+    balancing_capital: number;
+    is_balanced: boolean;
+    has_data: boolean;
+  };
+  synced_journal: {
+    entry_number: string;
+    entry_date: string;
+    description: string;
+    total_debit: number;
+    total_credit: number;
+    lines: { account_code: string; account_name: string; debit: number; credit: number; note?: string | null }[];
+  } | null;
+  needs_sync: boolean;
 }
 
 export interface OpeningReceivablePayment {
@@ -834,6 +1049,9 @@ export interface OpeningReceivablePayment {
 export interface OpeningReceivable {
   id: number;
   receivable_number: string;
+  customer_id?: number | null;
+  sale_id?: number | null;
+  source_type?: 'OPENING' | 'POS_BON' | 'POS_DP';
   customer_name: string;
   customer_phone: string | null;
   invoice_number: string | null;
@@ -842,10 +1060,13 @@ export interface OpeningReceivable {
   total_amount: number;
   paid_amount: number;
   remaining_amount: number;
-  status: 'BELUM_LUNAS' | 'SEBAGIAN' | 'LUNAS';
+  status: 'BELUM_LUNAS' | 'SEBAGIAN' | 'LUNAS' | 'BATAL';
   journal_entry_number: string | null;
   notes: string | null;
   operator_name: string | null;
+  void_reason?: string | null;
+  voided_by?: string | null;
+  voided_at?: string | null;
   payments: OpeningReceivablePayment[];
 }
 
@@ -862,7 +1083,7 @@ export interface OpeningReceivableInput {
 export interface OpeningReceivablePaymentInput {
   payment_date: string;
   amount: number;
-  account_code: '1-1000' | '1-1001';
+  account_code: '1-101' | '1-102';
   notes?: string;
 }
 
@@ -874,6 +1095,11 @@ export interface OpeningPayableInput {
   due_date?: string;
   amount: number;
   notes?: string;
+}
+
+export interface OpeningPayableBatchInput {
+  payable_date: string;
+  items: Omit<OpeningPayableInput, 'payable_date'>[];
 }
 
 export interface ManualJournalPayload {

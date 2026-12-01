@@ -56,7 +56,7 @@ async function request<T>(endpoint: string, options: RequestInit & { timeoutMs?:
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const timeoutMs = options.timeoutMs ?? (isFormData ? 30000 : 10000);
+  const timeoutMs = options.timeoutMs ?? (isFormData ? 45000 : 25000);
 
   try {
     const controller = new AbortController();

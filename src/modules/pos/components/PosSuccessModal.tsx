@@ -59,10 +59,18 @@ export const PosSuccessModal: React.FC<PosSuccessModalProps> = ({
           </div>
 
           <h3 className="text-xl font-black text-slate-900 tracking-tight">
-            Pembayaran Berhasil!
+            {transaction.status === 'BELUM_LUNAS'
+              ? 'Faktur BON (Piutang) Tersimpan!'
+              : transaction.status === 'DP'
+              ? 'Transaksi DP Berhasil!'
+              : 'Pembayaran Berhasil!'}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Transaksi lunas dan pergerakan stok telah dibukukan
+            {transaction.status === 'BELUM_LUNAS'
+              ? 'Stok terpotong FIFO dan tagihan tercatat di Buku Pembantu Piutang (1-103)'
+              : transaction.status === 'DP'
+              ? 'Uang muka diterima, stok terpotong FIFO, dan sisa tagihan tercatat di Piutang (1-103)'
+              : 'Transaksi lunas dan pergerakan stok telah dibukukan'}
           </p>
         </div>
 
@@ -72,20 +80,45 @@ export const PosSuccessModal: React.FC<PosSuccessModalProps> = ({
           {/* Main Amount Card */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-center space-y-1">
             <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-              Total Diterima
+              {transaction.status === 'BELUM_LUNAS'
+                ? 'Total Piutang (BON)'
+                : transaction.status === 'DP'
+                ? 'Total Tagihan Nota'
+                : 'Total Diterima'}
             </span>
             <div className="text-3xl font-black text-slate-900 tracking-tight font-sans">
               {formatRupiah(transaction.grand_total)}
             </div>
 
-            <div className="flex items-center justify-center gap-2 pt-1">
-              <span className="px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-200">
-                LUNAS
+            <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] border ${
+                  transaction.status === 'BELUM_LUNAS'
+                    ? 'bg-violet-100 text-violet-800 border-violet-200'
+                    : transaction.status === 'DP'
+                    ? 'bg-cyan-100 text-cyan-800 border-cyan-200'
+                    : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                }`}
+              >
+                {transaction.status === 'BELUM_LUNAS'
+                  ? 'BON / PIUTANG'
+                  : transaction.status === 'DP'
+                  ? `DP (Sisa ${formatRupiah(transaction.remaining_amount ?? Math.max(0, transaction.grand_total - (transaction.dp_applied ?? 0)))})`
+                  : 'LUNAS'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full font-semibold text-[10px] bg-blue-100 text-blue-800 border border-blue-200">
-                {transaction.payment_method} {transaction.payment_provider ? `(${transaction.payment_provider})` : ''}
+                {transaction.payment_method.replace(/_/g, ' ')} {transaction.payment_provider ? `(${transaction.payment_provider})` : ''}
               </span>
             </div>
+            {(transaction.status === 'BELUM_LUNAS' || transaction.status === 'DP') && (
+              <div className="mt-2 pt-2 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center justify-center gap-4 font-mono">
+                {transaction.status === 'DP' && (
+                  <span>DP Dibayar: <strong className="text-emerald-700">{formatRupiah(transaction.dp_applied ?? 0)}</strong></span>
+                )}
+                <span>Sisa Piutang: <strong className="text-violet-700">{formatRupiah(transaction.remaining_amount ?? transaction.grand_total)}</strong></span>
+                {transaction.due_date && <span>Jatuh Tempo: <strong>{transaction.due_date}</strong></span>}
+              </div>
+            )}
           </div>
 
           {/* Cash Change Info (If Tunai) */}

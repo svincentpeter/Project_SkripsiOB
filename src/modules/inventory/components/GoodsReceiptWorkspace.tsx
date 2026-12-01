@@ -26,6 +26,7 @@ import {
   SupplierItem,
 } from '../../../shared/types';
 import { formatRupiah, parseRupiahInput } from '../../../shared/utils/formatters';
+import { formatAutoNumeric } from '../../../shared/components/MoneyInput';
 import { formatProductSpecLine, matchesProductQuery, productTokens } from '../../../shared/utils/productMatcher';
 import {
   calculateMarkupPercent,
@@ -36,23 +37,22 @@ import { MarkupPercentStepper, TablePagination, useDialog, usePagination, useToa
 import { localDate } from '../../../services/accountingPeriod';
 import { brandPricingApi } from '../../../services/api';
 import {
+  DEFAULT_PPN_PERCENT,
   PpnMode,
   costDelta,
   costFromInvoice,
   formatInvoicePrice,
+  formatPpnPercent,
   invoiceCartSummary,
   invoicePriceFromCost,
   invoiceSummary,
   lastBatchCost,
+  normalizePpnPercent,
   parseInvoicePrice,
 } from '../../../services/purchaseInvoiceService';
 
 const DRAFT_STORAGE_KEY = 'ob3_goods_receipt_draft_v1';
-
-const PPN_MODE_OPTIONS: { mode: PpnMode; label: string; hint: string }[] = [
-  { mode: 'exclude', label: 'Belum PPN (×1,11)', hint: 'Harga di faktur belum termasuk PPN 11%' },
-  { mode: 'include', label: 'Sudah PPN', hint: 'Harga di faktur sudah termasuk PPN 11%' },
-];
+const PPN_PRESETS = [0, 11, 12] as const;
 
 const YEAR_BADGE_CLASSES = [
   'bg-slate-100 text-slate-700',
@@ -79,6 +79,7 @@ interface ReceiptCartItem {
 
 interface SavedDraft {
   ppnMode: PpnMode;
+  ppnPercent?: number;
   supplierMode: 'LIST' | 'MANUAL';
   supplierId: string;
   manualSupplierName: string;
@@ -95,6 +96,7 @@ interface GoodsReceiptWorkspaceProps {
   products: ProductItem[];
   suppliers?: SupplierItem[];
   categories?: ProductCategory[];
+  defaultPpnPercent?: number;
   initialProductToAdd?: ProductItem | null;
   onConsumeInitialProduct?: () => void;
   onBackToList?: () => void;
@@ -108,9 +110,14 @@ function addDaysToDate(baseDate: string, days: number): string {
   return localDate(parsed);
 }
 
-function buildInitialLine(product: ProductItem, mode: PpnMode, minMarkupPct: number): ReceiptCartItem {
+function buildInitialLine(
+  product: ProductItem,
+  mode: PpnMode,
+  minMarkupPct: number,
+  ppnPercent: number = DEFAULT_PPN_PERCENT
+): ReceiptCartItem {
   const prevCost = lastBatchCost(product);
-  const invPrice = prevCost > 0 ? invoicePriceFromCost(prevCost, mode) : 0;
+  const invPrice = prevCost > 0 ? invoicePriceFromCost(prevCost, mode, ppnPercent) : 0;
   const refHpp = getProductReferenceHpp(product, prevCost > 0 ? prevCost : undefined);
   const catPrice = Number(product.product_price ?? product.price ?? 0);
   const minSell = refHpp > 0 ? getPriceFromMarkupPercent(refHpp, minMarkupPct) : 0;
@@ -129,6 +136,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
   products,
   suppliers = [],
   categories = [],
+  defaultPpnPercent = DEFAULT_PPN_PERCENT,
   initialProductToAdd,
   onConsumeInitialProduct,
   onBackToList,
@@ -145,7 +153,25 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
   const [stockFilter, setStockFilter] = useState<'ALL' | 'LOW' | 'OUT'>('ALL');
 
   // State form kanan (memulihkan draft otomatis bila ada)
+  const resolvedDefaultPpn = normalizePpnPercent(defaultPpnPercent);
   const [ppnMode, setPpnMode] = useState<PpnMode>('exclude');
+  const [ppnPercent, setPpnPercent] = useState<number>(resolvedDefaultPpn);
+  const [ppnInputText, setPpnInputText] = useState<string>(String(resolvedDefaultPpn));
+  const [ppnTouched, setPpnTouched] = useState(false);
+
+  const applyPpnPercent = (next: number, touched: boolean) => {
+    const normalized = normalizePpnPercent(next);
+    setPpnTouched(touched);
+    setPpnPercent(normalized);
+    setPpnInputText(String(normalized));
+  };
+
+  useEffect(() => {
+    if (!ppnTouched) {
+      setPpnPercent(resolvedDefaultPpn);
+      setPpnInputText(String(resolvedDefaultPpn));
+    }
+  }, [resolvedDefaultPpn, ppnTouched]);
   const [supplierMode, setSupplierMode] = useState<'LIST' | 'MANUAL'>(suppliers.length > 0 ? 'LIST' : 'MANUAL');
   const [supplierId, setSupplierId] = useState<string>('');
   const [manualSupplierName, setManualSupplierName] = useState<string>('');
@@ -188,6 +214,12 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SavedDraft>;
         if (parsed.ppnMode === 'exclude' || parsed.ppnMode === 'include') setPpnMode(parsed.ppnMode);
+        if (typeof parsed.ppnPercent === 'number' && Number.isFinite(parsed.ppnPercent)) {
+          const restoredPpn = normalizePpnPercent(parsed.ppnPercent);
+          setPpnPercent(restoredPpn);
+          setPpnInputText(String(restoredPpn));
+          setPpnTouched(true);
+        }
         if (parsed.supplierMode === 'LIST' || parsed.supplierMode === 'MANUAL') setSupplierMode(parsed.supplierMode);
         if (typeof parsed.supplierId === 'string') setSupplierId(parsed.supplierId);
         if (typeof parsed.manualSupplierName === 'string') setManualSupplierName(parsed.manualSupplierName);
@@ -220,6 +252,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
       }
       const payload: SavedDraft = {
         ppnMode,
+        ppnPercent,
         supplierMode,
         supplierId,
         manualSupplierName,
@@ -238,6 +271,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
   }, [
     draftLoaded,
     ppnMode,
+    ppnPercent,
     supplierMode,
     supplierId,
     manualSupplierName,
@@ -304,7 +338,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
       if (idx >= 0) {
         return prev.map((item, i) => (i === idx ? { ...item, quantity: item.quantity + 1 } : item));
       }
-      return [...prev, buildInitialLine(initialProductToAdd, ppnMode, minMarkupForBrand(initialProductToAdd.brand))];
+      return [...prev, buildInitialLine(initialProductToAdd, ppnMode, minMarkupForBrand(initialProductToAdd.brand), ppnPercent)];
     });
 
     // Jika supplier belum dipilih, cocokkan otomatis berdasarkan merek produk
@@ -354,13 +388,19 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
     return map;
   }, [cartItems]);
 
-  // Hitungan per baris + ringkasan faktur keseluruhan (DPP, PPN 11%, Total Faktur)
+  const ppnLabel = formatPpnPercent(ppnPercent);
+  const ppnModeOptions: { mode: PpnMode; label: string; hint: string }[] = [
+    { mode: 'exclude', label: `Belum PPN (+${ppnLabel})`, hint: `Harga di faktur belum termasuk PPN ${ppnLabel}` },
+    { mode: 'include', label: 'Sudah PPN', hint: `Harga di faktur sudah termasuk PPN ${ppnLabel}` },
+  ];
+
+  // Hitungan per baris + ringkasan faktur keseluruhan (DPP, PPN %, Total Faktur)
   const enrichedCart = useMemo(() => {
     return cartItems.map((line) => {
       const product = productById.get(line.productId);
       const invoicePrice = parseInvoicePrice(line.invoicePriceText);
-      const unitCost = costFromInvoice(invoicePrice, ppnMode);
-      const lineInvSummary = invoiceSummary(line.quantity, invoicePrice, ppnMode);
+      const unitCost = costFromInvoice(invoicePrice, ppnMode, ppnPercent);
+      const lineInvSummary = invoiceSummary(line.quantity, invoicePrice, ppnMode, ppnPercent);
       const prevCost = product ? lastBatchCost(product) : 0;
       const delta = costDelta(unitCost, prevCost);
 
@@ -388,15 +428,16 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
         previewMarkupPct,
       };
     });
-  }, [cartItems, productById, ppnMode, brandMinMap]);
+  }, [cartItems, productById, ppnMode, ppnPercent, brandMinMap]);
 
   const summary = useMemo(
     () =>
       invoiceCartSummary(
         enrichedCart.map((e) => ({ quantity: e.line.quantity, invoicePrice: e.invoicePrice })),
-        ppnMode
+        ppnMode,
+        ppnPercent
       ),
-    [enrichedCart, ppnMode]
+    [enrichedCart, ppnMode, ppnPercent]
   );
 
   const totalItemsCount = cartItems.length;
@@ -423,7 +464,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
       if (idx >= 0) {
         return prev.map((item, i) => (i === idx ? { ...item, quantity: item.quantity + 1 } : item));
       }
-      return [...prev, buildInitialLine(product, ppnMode, minMarkupForBrand(product.brand))];
+      return [...prev, buildInitialLine(product, ppnMode, minMarkupForBrand(product.brand), ppnPercent)];
     });
 
     // Pilih supplier cocok otomatis jika belum ada supplier terpilih
@@ -450,11 +491,12 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
   };
 
   const handleSetInvoicePriceText = (productId: string, text: string) => {
+    const formatted = formatAutoNumeric(text, { allowDecimal: true }).display;
     setCartItems((prev) =>
       prev.map((i) => {
         if (i.productId !== productId) return i;
-        const parsed = parseInvoicePrice(text);
-        const newCost = costFromInvoice(parsed, ppnMode);
+        const parsed = parseInvoicePrice(formatted);
+        const newCost = costFromInvoice(parsed, ppnMode, ppnPercent);
         const prod = productById.get(productId);
         const minPct = minMarkupForBrand(prod?.brand);
         const refHpp = getProductReferenceHpp(prod, newCost > 0 ? newCost : undefined);
@@ -464,7 +506,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
           : minSell > 0
           ? minSell
           : i.newSellingPrice;
-        return { ...i, invoicePriceText: text, newSellingPrice: nextSell };
+        return { ...i, invoicePriceText: formatted, newSellingPrice: nextSell };
       })
     );
   };
@@ -515,6 +557,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
     if (!confirmed) return;
     setCartItems([]);
     setFormError(null);
+    applyPpnPercent(resolvedDefaultPpn, false);
     localStorage.removeItem(DRAFT_STORAGE_KEY);
     toast.info('Keranjang Dikosongkan', 'Keranjang penerimaan barang telah dibersihkan.');
   };
@@ -599,6 +642,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
         setCartItems([]);
         setSupplierInvoice('');
         setNotes('');
+        applyPpnPercent(resolvedDefaultPpn, false);
         localStorage.removeItem(DRAFT_STORAGE_KEY);
       }
     } finally {
@@ -937,7 +981,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
                     aria-label="Mode PPN Faktur Supplier"
                     className="grid grid-cols-2 p-0.5 gap-0.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] font-bold"
                   >
-                    {PPN_MODE_OPTIONS.map((opt) => (
+                    {ppnModeOptions.map((opt) => (
                       <button
                         key={opt.mode}
                         type="button"
@@ -955,6 +999,63 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              {/* Tarif PPN / Pajak Manual per Faktur */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="workspace-ppn-rate" className="text-[11px] font-bold text-slate-600">
+                    Tarif PPN / Pajak
+                  </label>
+                  <div className="relative flex items-center w-24">
+                    <input
+                      id="workspace-ppn-rate"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={ppnInputText}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setPpnTouched(true);
+                        setPpnInputText(raw);
+                        if (raw.trim() === '') {
+                          setPpnPercent(0);
+                        } else {
+                          setPpnPercent(normalizePpnPercent(raw));
+                        }
+                      }}
+                      onBlur={() => setPpnInputText(String(ppnPercent))}
+                      className="w-full pl-2.5 pr-7 py-1 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-900 text-right tabular-nums focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                    />
+                    <span className="absolute right-2.5 text-[11px] font-extrabold text-slate-400 pointer-events-none">%</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-[11px]">
+                  {PPN_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => applyPpnPercent(preset, true)}
+                      className={`px-2 py-0.5 rounded-md font-bold border transition-colors cursor-pointer ${
+                        ppnPercent === preset
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {formatPpnPercent(preset)}
+                    </button>
+                  ))}
+                  {ppnPercent !== resolvedDefaultPpn && (
+                    <button
+                      type="button"
+                      onClick={() => applyPpnPercent(resolvedDefaultPpn, false)}
+                      className="px-2 py-0.5 rounded-md font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 cursor-pointer"
+                    >
+                      Default ({formatPpnPercent(resolvedDefaultPpn)})
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1172,7 +1273,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
               </div>
             )}
 
-            {/* Footer Ringkasan Faktur (DPP / PPN 11% / Total Faktur) */}
+            {/* Footer Ringkasan Faktur (DPP / PPN / Total Faktur) */}
             {enrichedCart.length > 0 && (
               <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between text-slate-600">
@@ -1180,7 +1281,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
                   <span className="font-mono font-semibold tabular-nums">{formatRupiah(summary.dpp)}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-600">
-                  <span>PPN 11% (Masuk HPP Persediaan)</span>
+                  <span>PPN {ppnLabel} (Masuk HPP Persediaan)</span>
                   <span className="font-mono font-semibold tabular-nums">{formatRupiah(summary.ppn)}</span>
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 text-sm font-extrabold text-slate-900">

@@ -15,8 +15,8 @@ const journals: JournalEntry[] = [{
   id: 'j1', journal_number: 'JU-202609-0001', reference_number: 'JU-202609-0001', date: '2026-09-01',
   ref_doc: 'OB3-INV-0142', description: 'Penjualan ban', status: 'POSTED',
   lines: [
-    { account_code: '1-1000', account_name: 'Kas Toko Laci Kasir', debit: 1000, credit: 0 },
-    { account_code: '4-1000', account_name: 'Pendapatan Penjualan Ban Baru', debit: 0, credit: 1000 },
+    { account_code: '1-101', account_name: 'Kas Laci', debit: 1000, credit: 0 },
+    { account_code: '4-101', account_name: 'Pendapatan Penjualan Ban Baru', debit: 0, credit: 1000 },
   ],
 }];
 
@@ -32,8 +32,9 @@ describe('registry journal', () => {
     expect(REPORT_FORMATS.journal).toEqual(['xlsx', 'pdf', 'csv']);
     expect(REPORT_FORMATS.trial_balance).toEqual(['xlsx', 'pdf', 'docx', 'csv']);
   });
-  it('semua reportId terdaftar (termasuk rekonsiliasi bank)', () => {
-    expect(Object.keys(REPORT_MAPPERS).length).toBe(23);
+  it('semua reportId terdaftar (termasuk jurnal penyesuaian & rekonsiliasi bank)', () => {
+    expect(Object.keys(REPORT_MAPPERS).length).toBe(24);
+    expect(Object.keys(REPORT_MAPPERS)).toContain('adjusting_journal');
     expect(Object.keys(REPORT_MAPPERS)).toContain('bank_reconciliation');
   });
   it('ekspor accounts_receivable sudah dihapus', () => expect(Object.keys(REPORT_MAPPERS)).not.toContain('accounts_receivable'));
@@ -93,28 +94,28 @@ describe('registry financial statements', () => {
     period: { start_date: '2026-09-01', end_date: '2026-09-30' },
     income_statement: {
       revenue: section([
-        { code: '4-1000', name: 'Pendapatan Penjualan Ban Baru', amount: 900000 },
-        { code: '4-1001', name: 'Pendapatan Jasa Servis & Spooring', amount: 100000 },
+        { code: '4-101', name: 'Pendapatan Penjualan Ban Baru', amount: 900000 },
+        { code: '4-102', name: 'Pendapatan Jasa Servis & Spooring', amount: 100000 },
       ]),
-      contra_revenue: section([{ code: '4-9000', name: 'Potongan Diskon Penjualan', amount: 50000 }]),
+      contra_revenue: section([{ code: '4-901', name: 'Potongan Diskon Penjualan', amount: 50000 }]),
       net_revenue: 950000,
-      cost_of_sales: section([{ code: '5-1000', name: 'HPP Ban Baru', amount: 600000 }]),
+      cost_of_sales: section([{ code: '5-101', name: 'HPP Ban Baru', amount: 600000 }]),
       gross_profit: 350000,
-      operating_expenses: section([{ code: '6-1000', name: 'Beban Gaji', amount: 100000 }]),
+      operating_expenses: section([{ code: '6-101', name: 'Beban Gaji', amount: 100000 }]),
       other_income: section([]),
       net_income: 250000,
     },
     balance_sheet: {
       as_of: '2026-09-30',
-      current_assets: section([{ code: '1-1000', name: 'Kas', amount: 850000 }]),
+      current_assets: section([{ code: '1-101', name: 'Kas', amount: 850000 }]),
       fixed_assets: section([
-        { code: '1-3000', name: 'Mesin', amount: 1000000 },
-        { code: '1-3999', name: 'Akumulasi Penyusutan', amount: -200000 },
+        { code: '1-201', name: 'Mesin', amount: 1000000 },
+        { code: '1-202', name: 'Akumulasi Penyusutan', amount: -200000 },
       ]),
       total_assets: 1650000,
-      liabilities: section([{ code: '2-1000', name: 'Hutang Dagang', amount: 300000 }]),
+      liabilities: section([{ code: '2-101', name: 'Hutang Dagang', amount: 300000 }]),
       equity: section([
-        { code: '3-1000', name: 'Modal', amount: 1100000 },
+        { code: '3-101', name: 'Modal', amount: 1100000 },
         { code: null, name: 'Laba (Rugi) Periode Berjalan (belum ditutup)', amount: 250000 },
       ]),
       total_liabilities_and_equity: 1650000,
@@ -146,7 +147,7 @@ describe('registry financial statements', () => {
       { title: 'Aset tetap dan penyusutan', body: 'Garis lurus.' },
     ],
     notes: {
-      cash_and_bank: { lines: [{ code: '1-1000', name: 'Kas', amount: 150000 }, { code: '1-1001', name: 'Bank BCA', amount: 300000 }], total: 450000, bank_statement_balance: 300000, bank_reconciled: true },
+      cash_and_bank: { lines: [{ code: '1-101', name: 'Kas', amount: 150000 }, { code: '1-102', name: 'Bank BCA', amount: 300000 }], total: 450000, bank_statement_balance: 300000, bank_reconciled: true },
       inventory: { ledger_balance: 700000, method: 'FIFO', breakdown: [{ category: 'Ban Baru', quantity: 2, value: 700000 }], breakdown_as_of: '2026-09-30' },
       prepaid_expenses: { balance: 1000000 },
       accrued_expenses: { balance: 300000 },
@@ -155,7 +156,7 @@ describe('registry financial statements', () => {
         total_cost: 1000000, total_accumulated: 200000, total_book_value: 800000, ledger_cost: 1000000, ledger_accumulated: 200000, depreciation_expense: 20833.33,
       },
       payables: { suppliers: [{ supplier_name: 'PT Ban Jaya', amount: 300000 }], subledger_total: 300000, other_adjustments: 0, ledger_balance: 300000 },
-      equity: { lines: [{ code: '3-1000', name: 'Modal', amount: 1100000 }], total: 1100000 },
+      equity: { lines: [{ code: '3-101', name: 'Modal', amount: 1100000 }], total: 1100000 },
     },
   };
 
@@ -179,21 +180,21 @@ describe('registry financial statements', () => {
     expect(labels(3)).toContain('Saldo rekening koran bulan ini belum diisi pada menu Rekonsiliasi Bank.');
     expect(doc.sections[4].rows[1].label).toContain(`per ${formatDateIndo('2026-09-30')}`);
     const ledger = doc.sections[7];
-    expect(ledger.rows.find((r) => r.label === 'Beban penyusutan bulan ini')?.value).toBe(20833.33);
-    expect(ledger.rows.find((r) => String(r.label).includes('1-3000'))?.value).toBe(1000000);
-    expect(ledger.rows.find((r) => String(r.label).includes('1-3999'))?.value).toBe(200000);
+    expect(ledger.rows.find((r) => String(r.label).includes('Beban Penyusutan Peralatan (6-111)'))?.value).toBe(20833.33);
+    expect(ledger.rows.find((r) => String(r.label).includes('1-201'))?.value).toBe(1000000);
+    expect(ledger.rows.find((r) => String(r.label).includes('1-202'))?.value).toBe(200000);
     expect(labels(8)).toContain('Penyesuaian lain (selisih historis)');
   });
 
   it('laba rugi memuat setiap akun dan potongan bernilai negatif', () => {
     const doc = buildExportDoc('fin_income_statement', statements, ctx);
     expect(doc.sections[0].rows.length).toBe(8);
-    expect(doc.sections[0].rows.find((r) => String(r.label).startsWith('Potongan: 4-9000'))?.value).toBe(-50000);
+    expect(doc.sections[0].rows.find((r) => String(r.label).startsWith('Potongan: 4-901'))?.value).toBe(-50000);
   });
 
   it('neraca menampilkan akumulasi penyusutan negatif dan laba belum ditutup', () => {
     const rows = buildExportDoc('fin_balance_sheet', statements, ctx).sections[0].rows;
-    expect(rows.find((r) => String(r.label).includes('1-3999'))?.value).toBe(-200000);
+    expect(rows.find((r) => String(r.label).includes('1-202'))?.value).toBe(-200000);
     expect(rows.find((r) => String(r.label).includes('belum ditutup'))?.value).toBe(250000);
   });
 
@@ -324,7 +325,7 @@ describe('registry daily reports', () => {
       scope: 'all',
       cashier: null,
       summary: row,
-      cash_accounts: [{ code: '1-1000', name: 'Kas Toko Laci Kasir', opening: 10, cash_in: 40, cash_out: 40, closing: 10 }],
+      cash_accounts: [{ code: '1-101', name: 'Kas Laci', opening: 10, cash_in: 40, cash_out: 40, closing: 10 }],
       cash_movements: [{ reference_type: 'CASH_DEPOSIT', cash_in: 40, cash_out: 40 }],
       expenses: [],
       sales: [{ ...cashierReport.sales[0], total_hpp: 60 }],

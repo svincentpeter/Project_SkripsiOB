@@ -33,9 +33,10 @@ import logoOmahBan from '../../assets/brand/logo-omah-ban.png';
 interface HeaderNavbarProps {
   activeScreen: ActiveScreen;
   setActiveScreen: (screen: ActiveScreen) => void;
-  /** Saldo buku kas laci (akun 1-1000); null = peran tanpa akses saldo kas, chip disembunyikan. */
+  /** Saldo buku kas laci (akun 1-101); null = peran tanpa akses saldo kas, chip disembunyikan. */
   cashInDrawer: number | null;
   lowStockCount: number;
+  ownerPendingCount?: number;
   cartCount: number;
   notifications?: any[];
   onMarkNotificationRead?: (id: string) => void;
@@ -56,6 +57,7 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
   setActiveScreen,
   cashInDrawer,
   lowStockCount,
+  ownerPendingCount = 0,
   cartCount,
   notifications = [],
   onMarkNotificationRead,
@@ -91,6 +93,13 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
       label: 'Dashboard', 
       icon: LayoutGrid,
       breadcrumb: ['Dashboard', 'Executive Overview'],
+    },
+    { 
+      id: 'owner_approvals' as ActiveScreen, 
+      label: 'Persetujuan', 
+      icon: ShieldCheck,
+      badge: ownerPendingCount > 0 ? `${ownerPendingCount}` : undefined,
+      breadcrumb: ['Persetujuan Owner', 'ACC Tutup Shift, Audit Harga & Jejak Riwayat'],
     },
     { 
       id: 'inventory' as ActiveScreen, 
@@ -186,6 +195,7 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
           {/* Notification Bell with Minimalist Dropdown */}
           <NotificationBellDropdown
             notifications={notifications}
+            isOwner={currentUser.role === 'OWNER'}
             onMarkAsRead={(id) => onMarkNotificationRead?.(id)}
             onClearAll={() => onClearNotifications?.()}
             onNavigateTo={(target) => {
@@ -197,11 +207,11 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
             }}
           />
 
-          {/* Saldo buku kas laci (akun 1-1000), hanya untuk peran yang boleh membaca saldo kas */}
+          {/* Saldo buku kas laci (akun 1-101), hanya untuk peran yang boleh membaca saldo kas */}
           {cashInDrawer !== null && (
             <div
               className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 font-mono shadow-2xs shrink-0"
-              title={`Kas Laci (buku 1-1000): ${formatRupiah(cashInDrawer)}`}
+              title={`Kas Laci (buku 1-101): ${formatRupiah(cashInDrawer)}`}
             >
               <span className="hidden xs:inline-block sm:inline-block w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0" />
               <span className="hidden md:inline text-emerald-800 text-[11px] font-semibold">Kas Laci:</span>

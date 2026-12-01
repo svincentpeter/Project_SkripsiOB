@@ -359,7 +359,7 @@ export const ExpenseTable: React.FC<ExpenseTableProps> = ({
               ) : (
                 paginatedExpenses.map((exp) => {
                   const isVoid = exp.status === 'VOID';
-                  const accountCode = exp.category_code || EXPENSE_CATEGORY_CONFIG[exp.category]?.account_code || '6-1005';
+                  const accountCode = exp.category_code || EXPENSE_CATEGORY_CONFIG[exp.category]?.account_code || '6-105';
                   return (
                     <tr 
                       key={exp.id} 

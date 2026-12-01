@@ -4,7 +4,7 @@ import type { ApiExpense, ApiJournalPage, ApiLedger, ApiTrialBalance } from '../
 
 const apiExpense: ApiExpense = {
   id: 7, reference: 'BKK-202609-0003', expense_date: '2026-09-10',
-  category: { id: 2, code: 'LISTRIK', name: 'Listrik & Air (PLN/PDAM)', account_code: '6-1001' },
+  category: { id: 2, code: 'LISTRIK', name: 'Listrik & Air (PLN/PDAM)', account_code: '6-102' },
   amount: '350000.00', payment_method: 'TUNAI', bank_name: null, recipient_name: 'PLN', description: 'Tagihan listrik',
   attachment_url: '/storage/expenses/a.jpg', approved_by: 'Owner', status: 'ACTIVE',
   void_reason: null, voided_by: null, voided_at: null, created_at: '2026-09-10T08:00:00+07:00',
@@ -12,7 +12,7 @@ const apiExpense: ApiExpense = {
 
 describe('accountingMappers', () => {
   it('mapAccount membawa status aktif akun', () => {
-    const base = { id: 1, account_code: '6-1099', account_name: 'Beban Lama', account_type: 'EXPENSE', normal_balance: 'DEBIT' } as const;
+    const base = { id: 1, account_code: '6-199', account_name: 'Beban Lama', account_type: 'EXPENSE', normal_balance: 'DEBIT' } as const;
     expect(mapAccount({ ...base, is_active: false }).is_active).toBe(false);
     expect(mapAccount({ ...base, is_active: true }).is_active).toBe(true);
   });
@@ -22,7 +22,7 @@ describe('accountingMappers', () => {
     expect(e.id).toBe('7');
     expect(e.bkk_number).toBe('BKK-202609-0003');
     expect(e.category).toBe('Listrik & Air (PLN/PDAM)');
-    expect(e.category_code).toBe('6-1001');
+    expect(e.category_code).toBe('6-102');
     expect(e.amount).toBe(350000);
     expect(e.cash_source).toBe('Kas Tunai Laci Kasir');
     expect(e.receipt_image).toMatch(/\/storage\/expenses\/a\.jpg$/);
@@ -47,19 +47,26 @@ describe('accountingMappers', () => {
       start_date: '2026-09-01', end_date: '2026-09-30', as_of: '2026-09-30',
       total_opening_debit: 50, total_opening_credit: 50,
       total_mutation_debit: 50, total_mutation_credit: 50,
+      total_unadjusted_debit: 90, total_unadjusted_credit: 90,
+      total_adjustment_debit: 10, total_adjustment_credit: 10,
+      has_adjustments: true,
       total_debit: 100, total_credit: 100, difference: 0, is_balanced: true,
       accounts: [{
-        account_code: '1-1000', account_name: 'Kas', account_type: 'ASSET', normal_balance: 'DEBIT',
-        opening_debit: '50.00', opening_credit: 0, mutation_debit: '50.00', mutation_credit: 0, debit: '100.00', credit: 0,
+        account_code: '1-101', account_name: 'Kas', account_type: 'ASSET', normal_balance: 'DEBIT',
+        opening_debit: '50.00', opening_credit: 0, mutation_debit: '50.00', mutation_credit: 0,
+        unadjusted_debit: '90.00', unadjusted_credit: 0, adjustment_debit: '10.00', adjustment_credit: 0,
+        debit: '100.00', credit: 0,
       }],
     };
     expect(mapTrialBalance(tb).rows[0]).toEqual({
-      account_code: '1-1000', account_name: 'Kas', account_type: 'ASSET', normal_balance: 'DEBIT',
-      opening_debit: 50, opening_credit: 0, mutation_debit: 50, mutation_credit: 0, debit_balance: 100, credit_balance: 0,
+      account_code: '1-101', account_name: 'Kas', account_type: 'ASSET', normal_balance: 'DEBIT',
+      opening_debit: 50, opening_credit: 0, mutation_debit: 50, mutation_credit: 0,
+      unadjusted_debit: 90, unadjusted_credit: 0, adjustment_debit: 10, adjustment_credit: 0,
+      debit_balance: 100, credit_balance: 0,
     });
 
     const ledger: ApiLedger = {
-      account: { account_code: '1-1000', account_name: 'Kas', account_type: 'ASSET', normal_balance: 'DEBIT' },
+      account: { account_code: '1-101', account_name: 'Kas', account_type: 'ASSET', normal_balance: 'DEBIT' },
       start_date: '2026-09-01', end_date: '2026-09-30', prior_balance: 200, opening_balance: 500,
       opening_entries: [{ id: 1, entry_number: 'JRN-202609-0000', date: '2026-09-01', reference_type: 'ACCOUNT_OPENING', reference_id: 'SALDO-AWAL', description: 'Saldo awal', note: null, debit: 300, credit: 0, signed_amount: 300 }],
       total_debit: 100, total_credit: 0, ending_balance: 600,

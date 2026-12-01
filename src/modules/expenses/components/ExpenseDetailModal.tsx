@@ -143,7 +143,7 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
               <span className="text-slate-500 text-[11px] block">Kategori & Akun Beban SAK EMKM:</span>
               <span className="font-bold text-slate-900 block">{expense.category}</span>
               <span className="text-[11px] font-mono text-indigo-700 block font-semibold">
-                Kode Akun: {expense.category_code || '6-1005'}
+                Kode Akun: {expense.category_code || '6-105'}
               </span>
             </div>
 

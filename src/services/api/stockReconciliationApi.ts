@@ -125,7 +125,7 @@ export interface BulkUpdateResult {
 }
 
 /**
- * Impor & rekonsiliasi stok Excel: seluruhnya di server (stok, FIFO dan jurnal 1-2000 milik server).
+ * Impor & rekonsiliasi stok Excel: seluruhnya di server (stok, FIFO dan jurnal 1-104 milik server).
  * Tidak ada jalur offline: bila server tak terjangkau atau menolak, galatnya diteruskan ke layar.
  */
 export const stockReconciliationApi = {

@@ -13,7 +13,7 @@ interface ManualJournalModalProps {
 }
 
 /** Akun kontrol hanya berubah lewat dokumen sumbernya (server juga menolaknya). */
-const CONTROL_ACCOUNTS = ['1-1002', '1-2000', '2-1000', '2-1004', '1-3000', '1-3999'];
+const CONTROL_ACCOUNTS = ['1-103', '1-104', '2-101', '2-103', '1-201', '1-202'];
 
 type Line = { account_code: string; debit: number; credit: number; note: string };
 

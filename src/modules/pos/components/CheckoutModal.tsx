@@ -18,8 +18,10 @@ import {
   Layers,
   Calendar,
 } from 'lucide-react';
-import { CartItem, PaymentMethod, SplitPaymentLine } from '../../../shared/types';
+import { CartItem, CustomerItem, PaymentMethod, SplitPaymentLine, TransactionTag } from '../../../shared/types';
 import { formatRupiah } from '../../../shared/utils/formatters';
+import { accountingApi } from '../../../services/api';
+import { localDate } from '../../../services/accountingPeriod';
 import { paymentApi, PaymentOptions } from '../../../services/api/paymentApi';
 import { CheckoutPaymentMeta, providerIdOf } from '../../../services/api/posMappers';
 import { useServerData } from '../../accounting/hooks/useServerData';
@@ -63,11 +65,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onParkCart,
   onConfirmCheckout,
 }) => {
+  const [transactionTag, setTransactionTag] = useState<TransactionTag>('regular');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [creditCustomerName, setCreditCustomerName] = useState<string>('');
+  const [creditCustomerPhone, setCreditCustomerPhone] = useState<string>('');
+  const [dueDate, setDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    return localDate(d);
+  });
+  const [dpAmountInput, setDpAmountInput] = useState<string>('');
+
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TUNAI');
   const [selectedBank, setSelectedBank] = useState<string>('BCA');
   const [selectedQris, setSelectedQris] = useState<string>('BCA');
   const [cashTenderedInput, setCashTenderedInput] = useState<string>('');
   const [transactionNotes, setTransactionNotes] = useState<string>('');
+
+  // Daftar pelanggan terdaftar (untuk mode Transaksi DP & Faktur BON)
+  const customersReq = useServerData<CustomerItem[]>(
+    () => (isOpen ? accountingApi.listCustomers().catch(() => []) : Promise.resolve([])),
+    [isOpen]
+  );
+  const customerList = customersReq.data ?? [];
 
   // Midtrans Payment Gateway (Pengganti EDC Fisik): QRIS Dinamis vs Midtrans Snap (Kartu Kredit/Debit, VA, E-Wallet)
   const [qrisFlowType, setQrisFlowType] = useState<'DYNAMIC' | 'SNAP'>('DYNAMIC');
@@ -121,16 +141,34 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
   }, [qrisOptions, selectedQris]);
 
+  // Helper parse rupiah (dipakai untuk Tunai & Nominal DP)
+  const parseRupiahInput = (val: string): number => {
+    const clean = val.replace(/[^0-9]/g, '');
+    return parseInt(clean, 10) || 0;
+  };
+
+  const isCreditMode = transactionTag === 'bon' || transactionTag === 'dp';
+  const dpAmount = transactionTag === 'dp' ? parseRupiahInput(dpAmountInput) : 0;
+  const dpRemaining = transactionTag === 'dp' ? Math.max(0, netPayable - dpAmount) : 0;
+  const chargeTarget = transactionTag === 'dp' ? dpAmount : transactionTag === 'bon' ? 0 : netPayable;
+  const isDpInvalid = transactionTag === 'dp' && (dpAmount <= 0 || dpAmount >= netPayable);
+
+  const effectiveCreditName = creditCustomerName.trim();
+  const isCustomerInvalid =
+    isCreditMode &&
+    (!effectiveCreditName ||
+      ['pelanggan walk-in', 'pelanggan umum', 'umum', 'walk-in'].includes(effectiveCreditName.toLowerCase()));
+
   // Dynamic fee calculations: tarif MDR mengikuti kanal Midtrans yang dipilih (QRIS Dinamis vs Snap EDC).
   const currentQrisSetting =
     qrisFlowType === 'SNAP' ? midtransSnapProvider : midtransQrisProvider;
   // Tanpa provider dari server tidak ada angka fee (jangan menebak dari nilai bawaan).
   const qrisFeePct = currentQrisSetting?.fee_percentage ?? 0;
   const qrisThreshold = currentQrisSetting?.fee_threshold_amount ?? 0;
-  const qrisFeeAmount = (paymentMethod === 'QRIS' && netPayable > qrisThreshold && qrisFeePct > 0)
-    ? Math.round(netPayable * (qrisFeePct / 100))
+  const qrisFeeAmount = (paymentMethod === 'QRIS' && chargeTarget > qrisThreshold && qrisFeePct > 0)
+    ? Math.round(chargeTarget * (qrisFeePct / 100))
     : 0;
-  const qrisNetReceived = Math.max(0, netPayable - qrisFeeAmount);
+  const qrisNetReceived = Math.max(0, chargeTarget - qrisFeeAmount);
 
   // Helper calculation for individual split line: hanya QRIS di atas ambang yang kena MDR (beban toko).
   const calculateRowMeta = (row: SplitPaymentLine) => {
@@ -165,23 +203,52 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setTransactionTag('regular');
+      setSelectedCustomerId('');
+      setCreditCustomerName(customerName.trim());
+      setCreditCustomerPhone('');
+      const d = new Date();
+      d.setDate(d.getDate() + 14);
+      setDueDate(localDate(d));
+      setDpAmountInput(netPayable > 1 ? String(Math.floor(netPayable * 0.5)) : '');
       setIsSplitMode(false);
       setSplitRows([]);
       setCashTenderedInput(String(netPayable));
+      setSubmitError('');
     }
-  }, [isOpen, netPayable]);
+  }, [isOpen, netPayable, customerName]);
 
   if (!isOpen) return null;
 
-  const parseRupiahInput = (val: string): number => {
-    const clean = val.replace(/[^0-9]/g, '');
-    return parseInt(clean, 10) || 0;
-  };
-
   const cashTenderedVal = parseRupiahInput(cashTenderedInput);
   const changeAmount =
-    paymentMethod === 'TUNAI' ? Math.max(0, cashTenderedVal - netPayable) : 0;
-  const isCashShort = paymentMethod === 'TUNAI' && cashTenderedVal < netPayable;
+    transactionTag !== 'bon' && paymentMethod === 'TUNAI'
+      ? Math.max(0, cashTenderedVal - chargeTarget)
+      : 0;
+  const isCashShort =
+    transactionTag !== 'bon' && paymentMethod === 'TUNAI' && cashTenderedVal < chargeTarget;
+
+  const handleSelectTag = (nextTag: TransactionTag) => {
+    setTransactionTag(nextTag);
+    setSubmitError('');
+    if (nextTag !== 'regular') {
+      setIsSplitMode(false);
+      setSplitRows([]);
+    }
+    if (nextTag === 'dp') {
+      const defDp = netPayable > 1 ? Math.floor(netPayable * 0.5) : 0;
+      setDpAmountInput(defDp > 0 ? String(defDp) : '');
+      setCashTenderedInput(defDp > 0 ? String(defDp) : '');
+    } else if (nextTag === 'regular') {
+      setCashTenderedInput(String(netPayable));
+    }
+  };
+
+  const handleSetDpPercent = (pct: number) => {
+    const val = Math.floor((netPayable * pct) / 100);
+    setDpAmountInput(String(val));
+    if (paymentMethod === 'TUNAI') setCashTenderedInput(String(val));
+  };
 
   // Quick split actions
   const handleSplit5050 = () => {
@@ -250,8 +317,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (await onConfirmCheckout(...args)) setSettledQris(null);
   };
 
+  const creditMeta = (): CheckoutPaymentMeta =>
+    isCreditMode
+      ? {
+          transaction_tag: transactionTag,
+          customer_id: selectedCustomerId ? Number(selectedCustomerId) : undefined,
+          customer_name: effectiveCreditName,
+          customer_phone: creditCustomerPhone.trim() || undefined,
+          due_date: dueDate || undefined,
+          ...(transactionTag === 'dp' ? { dp_amount: dpAmount } : {}),
+        }
+      : {};
+
   const submitSettledQris = (orderId: string) =>
-    confirmCheckout('QRIS', netPayable, transactionNotes.trim() || undefined, {
+    confirmCheckout('QRIS', chargeTarget, transactionNotes.trim() || undefined, {
+      ...creditMeta(),
       provider_id: currentQrisSetting ? Number(currentQrisSetting.id) : providerIdOf(qrisOptions, selectedQris, true),
       reference: orderId,
     });
@@ -259,16 +339,37 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const handleQrisPaymentSuccess = () => {
     setIsQrisModalOpen(false);
     setIsSnapModalOpen(false);
-    setSettledQris({ orderId: qrisOrderId, amount: netPayable, cartKey });
+    setSettledQris({ orderId: qrisOrderId, amount: chargeTarget, cartKey });
     submitSettledQris(qrisOrderId);
   };
 
-  const checkoutSelection = { isSplitMode, paymentMethod, qrisFlowType, netPayable, cartKey };
+  const checkoutSelection = { isSplitMode, paymentMethod, qrisFlowType, netPayable: chargeTarget, cartKey };
   const settledWarning = settledQrisWarning(settledQris, checkoutSelection);
 
-  const usesQris = isSplitMode ? splitRows.some((r) => r.method === 'QRIS') : paymentMethod === 'QRIS';
+  const usesQris =
+    transactionTag !== 'bon' &&
+    (isSplitMode ? splitRows.some((r) => r.method === 'QRIS') : paymentMethod === 'QRIS');
+
+  const isSubmitDisabled =
+    isCustomerInvalid ||
+    isDpInvalid ||
+    (transactionTag === 'regular' && isSplitMode ? isSplitShort : isCashShort) ||
+    (usesQris && providersPending);
 
   const handleFinalSubmit = () => {
+    if (isCustomerInvalid) {
+      setSubmitError('Isi nama pelanggan untuk transaksi BON (Piutang) atau Transaksi DP.');
+      return;
+    }
+    if (isDpInvalid) {
+      setSubmitError('Nominal DP harus lebih besar dari Rp 0 dan lebih kecil dari total tagihan.');
+      return;
+    }
+    if (transactionTag === 'bon') {
+      setSubmitError('');
+      confirmCheckout('HUTANG_BON', 0, transactionNotes.trim() || undefined, creditMeta());
+      return;
+    }
     if (isSplitMode ? isSplitShort : isCashShort) return;
 
     // Server menolak QRIS tanpa provider (422) setelah pelanggan bayar: cegah sebelum QR ditampilkan.
@@ -329,9 +430,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     confirmCheckout(
       finalMethod,
-      paymentMethod === 'TUNAI' ? cashTenderedVal : netPayable,
+      paymentMethod === 'TUNAI' ? cashTenderedVal : chargeTarget,
       transactionNotes.trim() || undefined,
       {
+        ...creditMeta(),
         provider_id: isTransfer
           ? providerIdOf(bankOptions, selectedBank)
           : paymentMethod === 'QRIS'
@@ -534,7 +636,204 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
           {/* ==================== KOLOM KANAN: Pembayaran ==================== */}
           <div className="p-4 sm:p-5 flex flex-col justify-between space-y-4 bg-slate-50/70 overflow-y-auto">
-            <div className="space-y-4">
+            <div className="space-y-3.5">
+              {/* Pilihan Mode Transaksi (Mengikuti ProjectOmahBan: Reguler Lunas, DP Uang Muka, BON Piutang) */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
+                  Jenis Transaksi Pembayaran
+                </label>
+                <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Jenis Transaksi Pembayaran">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTag('regular')}
+                    className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                      transactionTag === 'regular'
+                        ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Lunas (Reguler)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTag('dp')}
+                    className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                      transactionTag === 'dp'
+                        ? 'bg-cyan-600 text-white border-cyan-700 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Transaksi DP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTag('bon')}
+                    className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                      transactionTag === 'bon'
+                        ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Faktur BON (Piutang)
+                  </button>
+                </div>
+              </div>
+
+              {/* Form Pelanggan & Jatuh Tempo untuk BON / DP (wajib nama pelanggan nyata untuk Buku Pembantu Piutang 1-103) */}
+              {isCreditMode && (
+                <div className="bg-white border border-violet-200 rounded-xl p-3 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-extrabold text-violet-950 flex items-center gap-1.5 whitespace-nowrap">
+                      <User className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                      <span>Data Pelanggan Piutang</span>
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 whitespace-nowrap shrink-0">
+                      Buku Pembantu 1-103
+                    </span>
+                  </div>
+
+                  {customerList.length > 0 && (
+                    <select
+                      aria-label="Pilih Pelanggan Terdaftar"
+                      value={selectedCustomerId}
+                      onChange={(e) => {
+                        const cid = e.target.value;
+                        setSelectedCustomerId(cid);
+                        const found = customerList.find((c) => String(c.id) === cid);
+                        if (found) {
+                          setCreditCustomerName(found.customer_name);
+                          setCreditCustomerPhone(found.phone ?? '');
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
+                    >
+                      <option value="">-- Pilih dari Master Pelanggan / Ketik Manual --</option>
+                      {customerList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.customer_name}
+                          {c.phone ? ` (${c.phone})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="text-[11px] font-bold text-slate-600 block mb-0.5">Nama Pelanggan *</span>
+                      <input
+                        type="text"
+                        value={creditCustomerName}
+                        onChange={(e) => {
+                          setSelectedCustomerId('');
+                          setCreditCustomerName(e.target.value);
+                        }}
+                        placeholder="Cth: Bengkel Maju Jaya / Bpk. Budi"
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:bg-white focus:border-violet-500 outline-none"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[11px] font-bold text-slate-600 block mb-0.5">No. HP (Opsional)</span>
+                      <input
+                        type="text"
+                        value={creditCustomerPhone}
+                        onChange={(e) => setCreditCustomerPhone(e.target.value)}
+                        placeholder="0812..."
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 focus:bg-white focus:border-violet-500 outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block">
+                    <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mb-0.5">
+                      <Calendar className="w-3 h-3 text-slate-500" />
+                      <span>Tanggal Jatuh Tempo Pelunasan</span>
+                    </span>
+                    <input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 focus:bg-white focus:border-violet-500 outline-none"
+                    />
+                  </label>
+                  {isCustomerInvalid && (
+                    <p className="text-[11px] font-semibold text-rose-600">
+                      Isi nama pelanggan asli (bukan Pelanggan Umum) agar tagihan dapat dilacak per pelanggan.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Ringkasan Faktur BON (Piutang Penuh — Rp 0 dibayar di kasir) */}
+              {transactionTag === 'bon' && (
+                <div className="bg-violet-50/80 border border-violet-200 rounded-xl p-3.5 space-y-2 text-xs text-violet-950">
+                  <div className="font-extrabold flex items-center gap-1.5">
+                    <Tag className="w-4 h-4 text-violet-700" />
+                    <span>Ringkasan Faktur BON (Piutang Penuh)</span>
+                  </div>
+                  <p className="text-[11px] text-violet-800 leading-relaxed">
+                    Barang/jasa langsung keluar (stok terpotong FIFO) dan 100% tagihan dicatat sebagai{' '}
+                    <strong>Piutang Usaha (1-103)</strong>. Pelanggan dapat mencicil atau melunasi nanti lewat menu{' '}
+                    <strong>Piutang (Buku Pembantu Piutang)</strong>.
+                  </p>
+                  <div className="pt-2 border-t border-violet-200 space-y-1 font-mono">
+                    <div className="flex justify-between">
+                      <span className="font-sans text-violet-800">Dibayar Sekarang di Kasir:</span>
+                      <span className="font-bold">Rp 0</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-black">
+                      <span className="font-sans">Total Masuk Piutang (1-103):</span>
+                      <span className="text-violet-800">{formatRupiah(netPayable)}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Input Nominal Uang Muka (DP) + Tombol Cepat 25% / 50% / 75% */}
+              {transactionTag === 'dp' && (
+                <div className="bg-cyan-50/80 border border-cyan-200 rounded-xl p-3 space-y-2 text-xs text-cyan-950">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold">Nominal Uang Muka (DP) Sekarang</span>
+                    <div className="flex items-center gap-1">
+                      {[25, 50, 75].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => handleSetDpPercent(pct)}
+                          className="px-2 py-0.5 rounded-md bg-white hover:bg-cyan-100 border border-cyan-300 text-cyan-900 font-bold text-[10.5px] cursor-pointer"
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-slate-400 font-bold text-xs">Rp</span>
+                    <input
+                      type="text"
+                      aria-label="Nominal Uang Muka DP"
+                      value={dpAmountInput ? formatRupiah(dpAmount).replace(/^Rp\s*/i, '') : ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setDpAmountInput(raw);
+                        if (paymentMethod === 'TUNAI') setCashTenderedInput(raw);
+                      }}
+                      placeholder="Masukkan nominal DP"
+                      className="w-full pl-9 pr-3 py-1.5 bg-white border border-cyan-300 rounded-lg font-mono text-sm font-black text-slate-900 focus:border-cyan-600 outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-cyan-200/80">
+                    <span className="text-cyan-800 font-semibold">Sisa Masuk Piutang Usaha (1-103):</span>
+                    <span className="font-mono font-black text-violet-800">{formatRupiah(dpRemaining)}</span>
+                  </div>
+                  {isDpInvalid && (
+                    <p className="text-[11px] font-semibold text-rose-600">
+                      Nominal DP harus di antara Rp 1 dan {formatRupiah(Math.max(0, netPayable - 1))}. Untuk lunas penuh pilih mode Lunas; untuk Rp 0 pilih Faktur BON.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {transactionTag !== 'bon' && (
                 <div className="space-y-3.5">
                   {!isSplitMode ? (
                     /* ================= SINGLE PAYMENT MODE ================= */
@@ -542,8 +841,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1.5">
                           <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                            Metode Pembayaran
+                            {transactionTag === 'dp' ? 'Metode Pembayaran DP' : 'Metode Pembayaran'}
                           </label>
+                          {transactionTag === 'regular' && (
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
@@ -563,6 +863,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               <span>Multi-Bayar</span>
                             </button>
                           </div>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-3 gap-1.5">
@@ -623,7 +924,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               type="text"
                               value={
                                 cashTenderedInput
-                                  ? formatRupiah(parseRupiahInput(cashTenderedInput)).replace('Rp ', '')
+                                  ? formatRupiah(parseRupiahInput(cashTenderedInput)).replace(/^Rp\s*/i, '')
                                   : ''
                               }
                               onChange={(e) => setCashTenderedInput(e.target.value)}
@@ -645,7 +946,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               }`}
                             >
                               {isCashShort
-                                ? `Kurang ${formatRupiah(netPayable - cashTenderedVal)}`
+                                ? `Kurang ${formatRupiah(chargeTarget - cashTenderedVal)}`
                                 : formatRupiah(changeAmount)}
                             </span>
                           </div>
@@ -682,8 +983,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           </div>
 
                           <div className="pt-1 text-[11px] text-blue-800 flex items-center justify-between border-t border-blue-200/60">
-                            <span>Nominal Transfer Pas:</span>
-                            <span className="font-mono font-bold">{formatRupiah(netPayable)}</span>
+                            <span>{transactionTag === 'dp' ? 'Nominal Transfer DP:' : 'Nominal Transfer Pas:'}</span>
+                            <span className="font-mono font-bold">{formatRupiah(chargeTarget)}</span>
                           </div>
                         </div>
                       )}
@@ -996,11 +1297,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   )}
                 </div>
+              )}
             </div>
 
             {/* Footer Modal Actions */}
             <div className="pt-4 border-t border-slate-200 space-y-2">
-              {(providersPending || qrisOptions.length === 0) && (
+              {transactionTag !== 'bon' && (providersPending || qrisOptions.length === 0) && (
                 <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
                   <span>
                     {paymentOptions.error
@@ -1034,12 +1336,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <button
                   type="button"
                   onClick={handleFinalSubmit}
-                  disabled={(isSplitMode ? isSplitShort : isCashShort) || (usesQris && providersPending)}
-                  className="flex-1 py-3 px-4 rounded-xl text-white font-black text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20"
+                  disabled={isSubmitDisabled}
+                  className={`flex-1 py-3 px-4 rounded-xl text-white font-black text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    transactionTag === 'bon'
+                      ? 'bg-violet-600 hover:bg-violet-700 shadow-violet-600/20'
+                      : transactionTag === 'dp'
+                      ? 'bg-cyan-600 hover:bg-cyan-700 shadow-cyan-600/20'
+                      : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
+                  }`}
                 >
                   <Check className="w-4 h-4" />
                   <span>
-                    {isSplitMode
+                    {transactionTag === 'bon'
+                      ? `Simpan Faktur BON / Piutang (${formatRupiah(netPayable)})`
+                      : transactionTag === 'dp'
+                      ? paymentMethod === 'QRIS'
+                        ? qrisFlowType === 'SNAP'
+                          ? `Bayar DP via Snap (${formatRupiah(dpAmount)})`
+                          : `Bayar DP via QRIS (${formatRupiah(dpAmount)})`
+                        : `Simpan Transaksi DP (${formatRupiah(dpAmount)})`
+                      : isSplitMode
                       ? `Selesaikan Multi-Bayar (${formatRupiah(totalSplitPaid)})`
                       : paymentMethod === 'QRIS'
                       ? qrisFlowType === 'SNAP'
@@ -1059,8 +1375,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         isOpen={isQrisModalOpen}
         onClose={() => setIsQrisModalOpen(false)}
         orderId={qrisOrderId}
-        grossAmount={netPayable}
-        customerName={customerName || vehiclePlate}
+        grossAmount={chargeTarget}
+        customerName={effectiveCreditName || customerName || vehiclePlate}
         onSuccess={handleQrisPaymentSuccess}
       />
 
@@ -1069,8 +1385,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         isOpen={isSnapModalOpen}
         onClose={() => setIsSnapModalOpen(false)}
         orderId={qrisOrderId}
-        grossAmount={netPayable}
-        customerName={customerName || vehiclePlate}
+        grossAmount={chargeTarget}
+        customerName={effectiveCreditName || customerName || vehiclePlate}
         onSuccess={handleQrisPaymentSuccess}
       />
     </div>

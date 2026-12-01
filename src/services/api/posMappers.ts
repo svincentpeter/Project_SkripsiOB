@@ -7,6 +7,7 @@ import {
   ProductItem,
   ServiceMasterItem,
   SplitPaymentLine,
+  TransactionTag,
 } from '../../shared/types';
 
 // ---------------------------------------------------------------------------
@@ -63,7 +64,7 @@ export interface ApiSalePayment {
   reference?: string | null;
 }
 
-/** Setiap nota lunas saat checkout (LUNAS) atau dibatalkan (VOID). */
+/** Nota penjualan POS: LUNAS (reguler), BELUM_LUNAS (BON), DP (uang muka sebagian), atau VOID. */
 export interface ApiSale {
   id: number;
   reference: string;
@@ -86,7 +87,11 @@ export interface ApiSale {
   total_hpp: number;
   total_profit: number;
   notes?: string | null;
-  status: 'LUNAS' | 'VOID';
+  status: 'LUNAS' | 'BELUM_LUNAS' | 'DP' | 'VOID';
+  transaction_tag?: TransactionTag;
+  dp_applied?: number;
+  due_date?: string | null;
+  remaining_amount?: number;
   voided_at?: string | null;
   voided_by?: string | null;
   void_reason?: string | null;
@@ -104,7 +109,7 @@ export interface ApiSalesReturn {
   return_date: string;
   reason: string;
   refund_amount: number;
-  /** Bagian refund tunai dari laci (1-1000) dan dari Bank BCA (1-1001), mengikuti cara bayar nota. */
+  /** Bagian refund tunai dari laci (1-101) dan dari Bank BCA (1-102), mengikuti cara bayar nota. */
   refund_cash: number;
   refund_bank: number;
   cost_amount: number;
@@ -140,11 +145,14 @@ export interface PaymentPayload {
 }
 
 export interface CheckoutPayload {
+  customer_id?: number;
   customer_name?: string;
   customer_phone?: string;
   vehicle_plate?: string;
   vehicle_model?: string;
   notes?: string;
+  transaction_tag?: TransactionTag;
+  due_date?: string;
   discount_amount: number;
   items: CartLinePayload[];
   payments: PaymentPayload[];
@@ -155,6 +163,12 @@ export interface CheckoutPaymentMeta {
   provider_id?: number;
   split_payments?: SplitPaymentLine[];
   reference?: string;
+  transaction_tag?: TransactionTag;
+  customer_id?: number;
+  customer_name?: string;
+  customer_phone?: string;
+  due_date?: string;
+  dp_amount?: number;
 }
 
 const num = (v: unknown): number => Number(v) || 0;
@@ -216,6 +230,17 @@ export const buildPayments = (
   cashTendered: number,
   meta: CheckoutPaymentMeta = {}
 ): PaymentPayload[] => {
+  // Faktur BON (Piutang penuh): tidak ada pembayaran yang diterima di kasir saat checkout.
+  if (meta.transaction_tag === 'bon' || method === 'HUTANG_BON') {
+    return [];
+  }
+
+  // Untuk transaksi DP, nominal yang dibayar di kasir adalah meta.dp_amount (bukan seluruh amountDue).
+  const targetAmount =
+    meta.transaction_tag === 'dp' && typeof meta.dp_amount === 'number'
+      ? meta.dp_amount
+      : amountDue;
+
   if (meta.split_payments && meta.split_payments.length > 0) {
     const rows = meta.split_payments.map((row): PaymentPayload => {
       const m = row.method as PaymentPayload['method'];
@@ -228,7 +253,7 @@ export const buildPayments = (
     });
 
     // Kelebihan bayar menjadi kembalian dari baris tunai pertama.
-    let overpay = rows.reduce((s, r) => s + r.amount, 0) - amountDue;
+    let overpay = rows.reduce((s, r) => s + r.amount, 0) - targetAmount;
     for (const row of rows) {
       if (overpay <= 0) break;
       if (row.method === 'TUNAI') {
@@ -241,14 +266,14 @@ export const buildPayments = (
   }
 
   // Penjualan Rp 0 tidak punya baris pembayaran (server menolak amount < 0,01).
-  if (amountDue <= 0) return [];
+  if (targetAmount <= 0) return [];
 
   const m = method as PaymentPayload['method'];
   return [
     {
       method: m,
-      amount: amountDue,
-      tendered: m === 'TUNAI' ? cashTendered : undefined,
+      amount: targetAmount,
+      tendered: m === 'TUNAI' ? Math.max(cashTendered, targetAmount) : undefined,
       provider_id: m === 'TUNAI' ? undefined : meta.provider_id,
       reference: meta.reference,
     },
@@ -370,6 +395,17 @@ export const mapSaleToTransaction = (s: ApiSale): PosTransaction => {
     net_received: num(s.net_received),
     notes: s.notes ?? undefined,
     status: s.status,
+    ...(s.transaction_tag && s.transaction_tag !== 'regular'
+      ? {
+          transaction_tag: s.transaction_tag,
+          dp_applied: num(s.dp_applied),
+          due_date: s.due_date ?? undefined,
+          remaining_amount:
+            s.remaining_amount !== undefined
+              ? num(s.remaining_amount)
+              : Math.max(0, num(s.total_amount) - num(s.paid_amount)),
+        }
+      : {}),
     stock_deducted: true,
     is_voided: s.status === 'VOID',
     void_reason: s.void_reason ?? undefined,

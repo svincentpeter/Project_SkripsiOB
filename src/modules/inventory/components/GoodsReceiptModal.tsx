@@ -18,6 +18,7 @@ import {
 import { GoodsReceiptInput, PaymentTerms, StockMutation, TireProduct, SupplierItem } from '../../../shared/types';
 import { formatRupiah, parseRupiahInput } from '../../../shared/utils/formatters';
 import { MarkupPercentStepper } from '../../../shared/components';
+import { formatAutoNumeric } from '../../../shared/components/MoneyInput';
 import {
   calculateMarkupPercent,
   getMinSellingPrice,
@@ -26,26 +27,25 @@ import {
 } from '../../../shared/utils/pricingStandard';
 import { localDate } from '../../../services/accountingPeriod';
 import {
+  DEFAULT_PPN_PERCENT,
   PpnMode,
   costDelta,
   costFromInvoice,
   formatInvoicePrice,
+  formatPpnPercent,
   invoicePriceFromCost,
   invoiceSummary,
   lastBatchCost,
+  normalizePpnPercent,
   parseInvoicePrice,
 } from '../../../services/purchaseInvoiceService';
-
-const PPN_MODE_OPTIONS: { mode: PpnMode; label: string; title: string }[] = [
-  { mode: 'exclude', label: 'Belum PPN', title: 'Harga di faktur belum termasuk PPN, modal = harga × 1,11' },
-  { mode: 'include', label: 'Sudah PPN', title: 'Harga di faktur sudah termasuk PPN, modal = harga faktur' },
-];
 
 interface GoodsReceiptModalProps {
   isOpen: boolean;
   preselectedProduct?: TireProduct | null;
   products: TireProduct[];
   suppliers?: SupplierItem[];
+  defaultPpnPercent?: number;
   existingMutations: StockMutation[];
   onClose: () => void;
   onSubmitReceipt: (input: GoodsReceiptInput) => void;
@@ -56,12 +56,14 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
   preselectedProduct,
   products,
   suppliers = [],
+  defaultPpnPercent = DEFAULT_PPN_PERCENT,
   onClose,
   onSubmitReceipt,
 }) => {
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [incomingQty, setIncomingQty] = useState<number>(10);
   const [ppnMode, setPpnMode] = useState<PpnMode>('exclude');
+  const [ppnPercent, setPpnPercent] = useState<number>(() => normalizePpnPercent(defaultPpnPercent));
   const [invoicePriceText, setInvoicePriceText] = useState<string>('');
   const [supplierName, setSupplierName] = useState<string>('PT Bridgestone Tire Indonesia');
   const [supplierInvoice, setSupplierInvoice] = useState<string>('');
@@ -77,9 +79,9 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
   const activeProducts = products.filter((p) => p.is_active !== false);
 
   // Harga faktur awal = modal batch terakhir, dibalik ke harga sebelum PPN pada mode "belum PPN".
-  const initialInvoiceText = (prod: TireProduct, mode: PpnMode) => {
+  const initialInvoiceText = (prod: TireProduct, mode: PpnMode, rate: number = ppnPercent) => {
     const previous = lastBatchCost(prod);
-    return previous > 0 ? formatInvoicePrice(invoicePriceFromCost(previous, mode)) : '';
+    return previous > 0 ? formatInvoicePrice(invoicePriceFromCost(previous, mode, rate)) : '';
   };
 
   useEffect(() => {
@@ -95,29 +97,37 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
     due.setDate(due.getDate() + 30);
     setDueDate(localDate(due));
 
+    const initialRate = normalizePpnPercent(defaultPpnPercent);
     setPpnMode('exclude');
+    setPpnPercent(initialRate);
 
     if (preselectedProduct) {
       setSelectedProductId(preselectedProduct.id);
-      setInvoicePriceText(initialInvoiceText(preselectedProduct, 'exclude'));
+      setInvoicePriceText(initialInvoiceText(preselectedProduct, 'exclude', initialRate));
       setSupplierName(
         suppliers.find((s) => s.supplier_name.toLowerCase().includes(preselectedProduct.brand.toLowerCase()))?.supplier_name ||
         `PT ${preselectedProduct.brand} Tire Indonesia`
       );
     } else if (activeProducts.length > 0) {
       setSelectedProductId(activeProducts[0].id);
-      setInvoicePriceText(initialInvoiceText(activeProducts[0], 'exclude'));
+      setInvoicePriceText(initialInvoiceText(activeProducts[0], 'exclude', initialRate));
       if (suppliers.length > 0) {
         setSupplierName(suppliers[0].supplier_name);
       }
     }
-  }, [isOpen, preselectedProduct, products, suppliers]);
+  }, [isOpen, preselectedProduct, products, suppliers, defaultPpnPercent]);
 
   const currentProduct = activeProducts.find((p) => p.id === selectedProductId);
 
+  const ppnLabel = formatPpnPercent(ppnPercent);
+  const ppnModeOptions: { mode: PpnMode; label: string; title: string }[] = [
+    { mode: 'exclude', label: `Belum PPN (+${ppnLabel})`, title: `Harga di faktur belum termasuk PPN ${ppnLabel}` },
+    { mode: 'include', label: 'Sudah PPN', title: `Harga di faktur sudah termasuk PPN ${ppnLabel}` },
+  ];
+
   const invoicePrice = parseInvoicePrice(invoicePriceText);
-  const unitCost = costFromInvoice(invoicePrice, ppnMode);
-  const summary = invoiceSummary(incomingQty, invoicePrice, ppnMode);
+  const unitCost = costFromInvoice(invoicePrice, ppnMode, ppnPercent);
+  const summary = invoiceSummary(incomingQty, invoicePrice, ppnMode, ppnPercent);
   const previousCost = currentProduct ? lastBatchCost(currentProduct) : 0;
   const delta = costDelta(unitCost, previousCost);
 
@@ -342,7 +352,7 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
 
           {/* Kalkulator PPN faktur supplier: PPN pembelian ikut menjadi modal (toko non-PKP) */}
           <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3 shadow-2xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <span id="receipt-ppn-label" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
                   Harga Faktur Supplier
@@ -352,7 +362,7 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
                   aria-labelledby="receipt-ppn-label"
                   className="grid grid-cols-2 p-1 gap-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold"
                 >
-                  {PPN_MODE_OPTIONS.map((opt) => (
+                  {ppnModeOptions.map((opt) => (
                     <button
                       key={opt.mode}
                       type="button"
@@ -360,7 +370,7 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
                       aria-checked={ppnMode === opt.mode}
                       title={opt.title}
                       onClick={() => setPpnMode(opt.mode)}
-                      className={`py-2 rounded-lg transition-all ${
+                      className={`py-2 px-1 rounded-lg transition-all cursor-pointer ${
                         ppnMode === opt.mode
                           ? 'bg-white text-emerald-700 shadow-2xs ring-1 ring-slate-200'
                           : 'text-slate-500 hover:text-slate-800'
@@ -373,6 +383,25 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
               </div>
 
               <div>
+                <label htmlFor="receipt-ppn-rate" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
+                  Tarif PPN / Pajak (%)
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="receipt-ppn-rate"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={ppnPercent}
+                    onChange={(e) => setPpnPercent(normalizePpnPercent(e.target.value === '' ? 0 : e.target.value))}
+                    className="w-full bg-white border border-slate-200 rounded-xl pl-3 pr-8 py-2.5 text-slate-900 font-bold font-mono tabular-nums text-right text-sm focus:outline-none focus:border-emerald-500 shadow-2xs"
+                  />
+                  <span className="absolute right-3 text-xs font-extrabold text-slate-400 pointer-events-none">%</span>
+                </div>
+              </div>
+
+              <div>
                 <label htmlFor="receipt-invoice-price" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
                   Harga Faktur / Unit ({ppnMode === 'exclude' ? 'belum PPN' : 'sudah PPN'})
                 </label>
@@ -381,10 +410,10 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
                   type="text"
                   inputMode="decimal"
                   value={invoicePriceText}
-                  onChange={(e) => setInvoicePriceText(e.target.value)}
+                  onChange={(e) => setInvoicePriceText(formatAutoNumeric(e.target.value, { allowDecimal: true }).display)}
                   onBlur={() => setInvoicePriceText(invoicePrice > 0 ? formatInvoicePrice(invoicePrice) : '')}
                   placeholder="mis. 677.873,75"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-bold text-sm focus:outline-none focus:border-emerald-500 shadow-2xs"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 font-bold font-mono tabular-nums text-right text-sm focus:outline-none focus:border-emerald-500 shadow-2xs"
                 />
               </div>
             </div>
@@ -409,7 +438,7 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
                 <dd className="font-mono font-semibold text-slate-900">{formatRupiah(summary.dpp)}</dd>
               </div>
               <div>
-                <dt className="text-slate-500">PPN 11%</dt>
+                <dt className="text-slate-500">PPN {ppnLabel}</dt>
                 <dd className="font-mono font-semibold text-slate-900">{formatRupiah(summary.ppn)}</dd>
               </div>
               <div>
@@ -535,7 +564,7 @@ export const GoodsReceiptModal: React.FC<GoodsReceiptModalProps> = ({
                     : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                Tunai Kas Toko Laci
+                Tunai (Kas Laci)
               </button>
               <button
                 type="button"

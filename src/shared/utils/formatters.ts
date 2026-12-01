@@ -106,7 +106,7 @@ export const playCashDrawerSound = () => {
 export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMapping> = {
   'Listrik & Air (PLN/PDAM)': {
     category: 'Listrik & Air (PLN/PDAM)',
-    account_code: '6-1001',
+    account_code: '6-102',
     account_name: 'Beban Listrik, Air & Internet',
     description: 'Tagihan PLN pasca/prabayar, PDAM, dan internet bengkel',
     budget_monthly_limit: 2500000,
@@ -114,7 +114,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'Gaji & Uang Makan Montir': {
     category: 'Gaji & Uang Makan Montir',
-    account_code: '6-1000',
+    account_code: '6-101',
     account_name: 'Beban Gaji & Uang Makan Karyawan',
     description: 'Uang makan mingguan, insentif, dan gaji teknisi/montir',
     budget_monthly_limit: 8000000,
@@ -122,7 +122,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'Sewa Lahan & Bangunan': {
     category: 'Sewa Lahan & Bangunan',
-    account_code: '6-1003',
+    account_code: '6-103',
     account_name: 'Beban Sewa Bangunan Toko',
     description: 'Biaya sewa ruko atau tanah operasional Omah Ban Cabang 3',
     budget_monthly_limit: 5000000,
@@ -130,7 +130,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'Transport & Pengiriman Ban': {
     category: 'Transport & Pengiriman Ban',
-    account_code: '6-1004',
+    account_code: '6-104',
     account_name: 'Beban Transportasi & Pengiriman Ban',
     description: 'BBM mobil pickup operasional, tol, dan ongkos kirim ban antar cabang',
     budget_monthly_limit: 1500000,
@@ -138,7 +138,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'ATK & Keperluan Bengkel': {
     category: 'ATK & Keperluan Bengkel',
-    account_code: '6-1005',
+    account_code: '6-105',
     account_name: 'Beban Perlengkapan & ATK Toko',
     description: 'Kertas struk kasir, timbel timah, pentil karet, sabun cuci velg',
     budget_monthly_limit: 1000000,
@@ -146,7 +146,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'Pemeliharaan Mesin Spooring & Balancing': {
     category: 'Pemeliharaan Mesin Spooring & Balancing',
-    account_code: '6-1006',
+    account_code: '6-106',
     account_name: 'Beban Perawatan Mesin Spooring & Balancing',
     description: 'Kalibrasi kamera 3D HawkEye, ganti oli kompresor angin, servis hidrolik',
     budget_monthly_limit: 2000000,
@@ -154,7 +154,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'Konsumsi & Lembur Karyawan': {
     category: 'Konsumsi & Lembur Karyawan',
-    account_code: '6-1007',
+    account_code: '6-107',
     account_name: 'Beban Konsumsi & Lembur Karyawan',
     description: 'Air galon, kopi tamu/karyawan, snack, dan konsumsi lembur ganti ban',
     budget_monthly_limit: 1200000,
@@ -162,7 +162,7 @@ export const EXPENSE_CATEGORY_CONFIG: Record<ExpenseCategory, ExpenseCategoryMap
   },
   'Pajak & Retribusi Daerah': {
     category: 'Pajak & Retribusi Daerah',
-    account_code: '6-1008',
+    account_code: '6-108',
     account_name: 'Beban Pajak & Retribusi Daerah',
     description: 'Pajak reklame papan nama toko, retribusi sampah, dan iuran lingkungan',
     budget_monthly_limit: 800000,

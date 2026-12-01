@@ -70,7 +70,7 @@ export const SakEmkmReportTab: React.FC<SakEmkmReportTabProps> = ({ refreshKey =
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
       {fs && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
           <Kpi label="Pendapatan Bersih" value={formatRupiah(netRevenue)}
             note={`Pendapatan kotor ${formatRupiah(fs.income_statement.revenue.total)} sebelum potongan`} />
           <Kpi label="Laba (Rugi) Bersih" value={formatRupiah(fs.income_statement.net_income)}

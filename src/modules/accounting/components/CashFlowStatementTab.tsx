@@ -42,8 +42,8 @@ export const CashFlowStatementTab: React.FC<CashFlowStatementTabProps> = ({ cash
         <Row strong label="Kenaikan (penurunan) kas bersih" value={cashFlow.net_change} />
         <Row label="Saldo kas & bank awal periode" value={cashFlow.beginning_cash} />
         <Row strong label="Saldo kas & bank akhir periode" value={cashFlow.ending_cash} />
-        <Row indent label="Kas laci kasir (1-1000)" value={cashFlow.ending_cash_drawer} />
-        <Row indent label="Bank BCA (1-1001)" value={cashFlow.ending_bank} />
+        <Row indent label="Kas Laci (1-101)" value={cashFlow.ending_cash_drawer} />
+        <Row indent label="Bank BCA (1-102)" value={cashFlow.ending_bank} />
       </tbody>
     </table>
     <div role="status" className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${

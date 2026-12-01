@@ -56,69 +56,98 @@ const mapJournal = (journals: JournalEntry[], ctx: ExportCtx): ExportDoc => {
   }]);
 };
 
-const mapGeneralLedger = (g: LedgerAccountSummary, ctx: ExportCtx): ExportDoc =>
-  makeDoc('general_ledger', `Buku Besar ${g.account_code} ${g.account_name}`, 'landscape', ctx, [{
+const splitLedgerSaldo = (amount: number, normal: 'DEBIT' | 'CREDIT') => {
+  const dc = normal === 'DEBIT' ? amount : -amount;
+  return {
+    saldo_debit: dc > 0.004 ? dc : 0,
+    saldo_kredit: dc < -0.004 ? Math.abs(dc) : 0,
+  };
+};
+
+const mapAdjustingJournal = (journals: JournalEntry[], ctx: ExportCtx): ExportDoc => {
+  const rows = journals.flatMap((j) => {
+    const sorted = [...j.lines].sort((a, b) => (b.debit > 0 ? 1 : 0) - (a.debit > 0 ? 1 : 0));
+    return sorted.map((l, idx) => ({
+      tanggal: idx === 0 ? j.date : '',
+      akun: l.credit > 0 && !(l.debit > 0) ? `    ${l.account_name}` : l.account_name,
+      ref: l.account_code,
+      debit: l.debit,
+      kredit: l.credit,
+    }));
+  });
+  return makeDoc('adjusting_journal', 'Jurnal Penyesuaian', 'portrait', ctx, [{
     columns: [
-      { key: 'tanggal', label: 'Tanggal', type: 'date', width: 12 },
-      { key: 'no_jurnal', label: 'No Jurnal', type: 'text', width: 16 },
-      { key: 'no_ref', label: 'No Ref', type: 'text', width: 18 },
-      { key: 'keterangan', label: 'Keterangan', type: 'text', width: 52 },
+      { key: 'tanggal', label: 'Tanggal', type: 'date', width: 14 },
+      { key: 'akun', label: 'Akun', type: 'text', width: 42 },
+      { key: 'ref', label: 'Ref', type: 'text', width: 10 },
       { key: 'debit', label: 'Debit', type: 'currency' },
       { key: 'kredit', label: 'Kredit', type: 'currency' },
-      { key: 'saldo', label: 'Saldo Berjalan', type: 'currency' },
+    ],
+    rows,
+    totals: { debit: sum(rows, (r) => r.debit), kredit: sum(rows, (r) => r.kredit) },
+  }]);
+};
+
+const mapGeneralLedger = (g: LedgerAccountSummary, ctx: ExportCtx): ExportDoc => {
+  const init = splitLedgerSaldo(g.initial_balance, g.normal_balance);
+  const end = splitLedgerSaldo(g.ending_balance, g.normal_balance);
+  return makeDoc('general_ledger', `Buku Besar ${g.account_code} ${g.account_name}`, 'landscape', ctx, [{
+    columns: [
+      { key: 'tanggal', label: 'Tanggal', type: 'date', width: 12 },
+      { key: 'uraian', label: 'Uraian', type: 'text', width: 48 },
+      { key: 'ref', label: 'Ref', type: 'text', width: 18 },
+      { key: 'debit', label: 'Debit', type: 'currency' },
+      { key: 'kredit', label: 'Kredit', type: 'currency' },
+      { key: 'saldo_debit', label: 'Saldo Debit', type: 'currency' },
+      { key: 'saldo_kredit', label: 'Saldo Kredit', type: 'currency' },
     ],
     rows: [
       {
         tanggal: ctx.startDate ?? '',
-        no_jurnal: 'SALDO AWAL',
-        no_ref: (g.opening_entries ?? []).map((o) => o.journal_number).join(', ') || '-',
-        keterangan: 'Saldo awal periode',
+        uraian: 'Saldo awal',
+        ref: (g.opening_entries ?? []).map((o) => o.journal_number).join(', ') || 'SALDO-AWAL',
         debit: null,
         kredit: null,
-        saldo: g.initial_balance,
+        saldo_debit: init.saldo_debit || null,
+        saldo_kredit: init.saldo_kredit || null,
       },
-      ...g.transactions.map((t) => ({
-        tanggal: t.date,
-        no_jurnal: t.journal_number,
-        no_ref: t.ref_doc,
-        keterangan: t.description,
-        debit: t.debit,
-        kredit: t.credit,
-        saldo: t.running_balance,
-      })),
+      ...g.transactions.map((t) => {
+        const s = splitLedgerSaldo(t.running_balance, g.normal_balance);
+        return {
+          tanggal: t.date,
+          uraian: t.description,
+          ref: t.ref_doc || t.journal_number,
+          debit: t.debit,
+          kredit: t.credit,
+          saldo_debit: s.saldo_debit || null,
+          saldo_kredit: s.saldo_kredit || null,
+        };
+      }),
     ],
-    totals: { debit: g.total_debit, kredit: g.total_credit, saldo: g.ending_balance },
+    totals: {
+      debit: g.total_debit,
+      kredit: g.total_credit,
+      saldo_debit: end.saldo_debit,
+      saldo_kredit: end.saldo_kredit,
+    },
   }]);
+};
 
 const mapTrialBalance = (tb: TrialBalanceResult, ctx: ExportCtx): ExportDoc =>
-  makeDoc('trial_balance', 'Neraca Saldo', 'landscape', ctx, [{
+  makeDoc('trial_balance', 'Neraca Saldo', 'portrait', ctx, [{
     columns: [
-      { key: 'kode', label: 'Kode Akun', type: 'text', width: 10 },
-      { key: 'nama', label: 'Nama Rekening', type: 'text', width: 32 },
-      { key: 'klas', label: 'Klasifikasi', type: 'text', width: 12 },
-      { key: 'awal_d', label: 'Saldo Awal (Dr)', type: 'currency' },
-      { key: 'awal_k', label: 'Saldo Awal (Cr)', type: 'currency' },
-      { key: 'mut_d', label: 'Mutasi (Dr)', type: 'currency' },
-      { key: 'mut_k', label: 'Mutasi (Cr)', type: 'currency' },
-      { key: 'debit', label: 'Saldo Akhir (Dr)', type: 'currency' },
-      { key: 'kredit', label: 'Saldo Akhir (Cr)', type: 'currency' },
+      { key: 'kode', label: 'Kode Akun', type: 'text', width: 12 },
+      { key: 'nama', label: 'Nama Akun', type: 'text', width: 40 },
+      { key: 'debit', label: 'Debit (Rp)', type: 'currency' },
+      { key: 'kredit', label: 'Kredit (Rp)', type: 'currency' },
     ],
     rows: tb.rows.map((r) => ({
       kode: r.account_code,
       nama: r.account_name,
-      klas: r.account_type,
-      awal_d: r.opening_debit ?? 0,
-      awal_k: r.opening_credit ?? 0,
-      mut_d: r.mutation_debit ?? 0,
-      mut_k: r.mutation_credit ?? 0,
       debit: r.debit_balance,
       kredit: r.credit_balance,
     })),
     totals: {
-      awal_d: tb.total_opening_debit ?? 0,
-      awal_k: tb.total_opening_credit ?? 0,
-      mut_d: tb.total_mutation_debit ?? 0,
-      mut_k: tb.total_mutation_credit ?? 0,
       debit: tb.total_debit,
       kredit: tb.total_credit,
     },
@@ -146,7 +175,7 @@ const mapExpenses = (list: ExpenseRecord[], ctx: ExportCtx): ExportDoc => {
     bkk: e.bkk_number || e.expense_number || e.reference,
     tanggal: e.date,
     kategori: e.category,
-    kode_akun: e.category_code || EXPENSE_CATEGORY_CONFIG[e.category]?.account_code || '6-1005',
+    kode_akun: e.category_code || EXPENSE_CATEGORY_CONFIG[e.category]?.account_code || '6-105',
     nominal: e.amount,
     sumber: e.cash_source,
     penerima: e.paid_to,
@@ -618,13 +647,13 @@ const calkSections = (c: CalkReport): ExportSection[] => {
         ? { label: `Saldo rekening koran bank (${n.cash_and_bank.bank_reconciled ? 'terekonsiliasi' : 'belum terekonsiliasi'})`, value: n.cash_and_bank.bank_statement_balance }
         : { label: 'Saldo rekening koran bulan ini belum diisi pada menu Rekonsiliasi Bank.', value: null },
     ]),
-    lvSection('CALK 5. PERSEDIAAN (FIFO)', [
-      { label: 'Persediaan ban (1-2000) per akhir periode', value: n.inventory.ledger_balance },
+    lvSection('CALK 5. PERSEDIAAN BARANG DAGANG (FIFO)', [
+      { label: 'Persediaan Barang Dagang (1-104) per akhir periode', value: n.inventory.ledger_balance },
       ...n.inventory.breakdown.map((b) => ({ label: `Nilai FIFO ${b.category} (${b.quantity} unit, per ${formatDateIndo(n.inventory.breakdown_as_of ?? '')})`, value: b.value })),
     ]),
     lvSection('CALK 6. BEBAN DIBAYAR DI MUKA DAN BEBAN YANG MASIH HARUS DIBAYAR', [
-      { label: 'Beban dibayar di muka (1-1100)', value: n.prepaid_expenses.balance },
-      { label: 'Beban yang masih harus dibayar (2-1100)', value: n.accrued_expenses.balance },
+      { label: 'Beban Dibayar di Muka (1-105)', value: n.prepaid_expenses.balance },
+      { label: 'Beban Yang Masih Harus Dibayar (2-102)', value: n.accrued_expenses.balance },
     ]),
     {
       title: 'CALK 7. ASET TETAP (GARIS LURUS)',
@@ -646,14 +675,14 @@ const calkSections = (c: CalkReport): ExportSection[] => {
     },
     // Lanjutan CALK 7 tanpa judul (writer melewati judul kosong): register dicocokkan dengan buku besar, seperti di layar.
     lvSection('', [
-      { label: 'Beban penyusutan bulan ini', value: fa.depreciation_expense },
-      { label: 'Saldo buku besar Aset Tetap (1-3000)', value: fa.ledger_cost },
-      { label: 'Saldo buku besar Akumulasi Penyusutan (1-3999)', value: fa.ledger_accumulated },
+      { label: 'Beban Penyusutan Peralatan (6-111) bulan ini', value: fa.depreciation_expense },
+      { label: 'Saldo buku besar Peralatan Toko & Bengkel (1-201)', value: fa.ledger_cost },
+      { label: 'Saldo buku besar Akumulasi Penyusutan Peralatan (1-202)', value: fa.ledger_accumulated },
     ]),
     lvSection('CALK 8. UTANG USAHA', [
       ...n.payables.suppliers.map((s) => ({ label: s.supplier_name, value: s.amount })),
       ...(n.payables.other_adjustments !== 0 ? [{ label: 'Penyesuaian lain (selisih historis)', value: n.payables.other_adjustments }] : []),
-      { label: 'JUMLAH UTANG USAHA (2-1000)', value: n.payables.ledger_balance },
+      { label: 'JUMLAH UTANG USAHA (2-101)', value: n.payables.ledger_balance },
     ]),
     lvSection('CALK 9. EKUITAS', [
       ...n.equity.lines.map((l) => ({ label: `${l.code ?? ''} ${l.name}`.trim(), value: l.amount })),
@@ -711,13 +740,13 @@ const mapPeriodClosing = (p: PeriodClosingRecord, ctx: ExportCtx): ExportDoc =>
   }]);
 
 const mapBankReconciliation = (r: BankReconciliationReport, ctx: ExportCtx): ExportDoc =>
-  makeDoc('bank_reconciliation', 'Rekonsiliasi Bank BCA (1-1001)', 'portrait', ctx, [
+  makeDoc('bank_reconciliation', 'Rekonsiliasi Bank BCA (1-102)', 'portrait', ctx, [
     lvSection('Ringkasan Rekonsiliasi', [
       { label: 'Saldo menurut rekening koran', value: r.statement_ending_balance ?? 0 },
       { label: 'Ditambah: setoran dalam perjalanan', value: r.deposits_in_transit },
       { label: 'Dikurangi: pembayaran belum dikliring bank', value: -r.outstanding_payments },
       { label: 'SALDO BANK DISESUAIKAN', value: r.adjusted_bank_balance ?? 0 },
-      { label: 'Saldo menurut buku besar (1-1001)', value: r.book_balance },
+      { label: 'Saldo menurut buku besar (1-102)', value: r.book_balance },
       { label: 'Ditambah: penerimaan bank belum dicatat (bunga, dll.)', value: r.unrecorded_credits },
       { label: 'Dikurangi: pengeluaran bank belum dicatat (biaya admin, dll.)', value: -r.unrecorded_debits },
       { label: 'SALDO BUKU DISESUAIKAN', value: r.adjusted_book_balance },
@@ -748,6 +777,7 @@ const mapBankReconciliation = (r: BankReconciliationReport, ctx: ExportCtx): Exp
 
 export const REPORT_MAPPERS = {
   journal: mapJournal,
+  adjusting_journal: mapAdjustingJournal,
   general_ledger: mapGeneralLedger,
   trial_balance: mapTrialBalance,
   accounts_payable: mapPayable,
@@ -788,6 +818,7 @@ export const REPORT_FORMATS: Record<ReportId, ExportFormat[]> = {
   goods_receipts: ['xlsx', 'pdf', 'csv'],
   expenses: ['xlsx', 'pdf', 'docx', 'csv'],
   journal: ['xlsx', 'pdf', 'csv'],
+  adjusting_journal: ['xlsx', 'pdf', 'docx', 'csv'],
   general_ledger: ['xlsx', 'pdf', 'csv'],
   trial_balance: ['xlsx', 'pdf', 'docx', 'csv'],
   accounts_payable: ['xlsx', 'pdf', 'csv'],

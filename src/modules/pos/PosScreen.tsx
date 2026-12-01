@@ -59,7 +59,7 @@ interface PosScreenProps {
   onSaveParkedOrder?: (order: ParkedTransaction) => void;
   onDeleteParkedOrder?: (orderId: string) => void;
   cashierName: string;
-  /** Saldo buku kas laci (akun 1-1000); null bila peran tidak boleh membaca saldo kas. */
+  /** Saldo buku kas laci (akun 1-101); null bila peran tidak boleh membaca saldo kas. */
   cashInDrawer: number | null;
   /** Izin `cash_session`: tombol buka/tutup shift kasir. */
   canUseCashSession?: boolean;
@@ -73,6 +73,8 @@ interface PosScreenProps {
   canAccessBackoffice?: boolean;
   canAccessReceipts?: boolean;
   onNavigateToReceipts?: () => void;
+  canAccessReceivables?: boolean;
+  onNavigateToReceivables?: () => void;
   onLogout?: () => void;
 }
 
@@ -104,6 +106,8 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   canAccessBackoffice = true,
   canAccessReceipts = false,
   onNavigateToReceipts,
+  canAccessReceivables = false,
+  onNavigateToReceivables,
   onLogout,
 }) => {
   const toast = useToast();
@@ -495,11 +499,20 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   ): Promise<boolean> => {
     if (cart.length === 0 || isSubmitting) return false;
 
+    const effectiveCustomerName = (paymentMeta.customer_name ?? customerName).trim();
     const payload: CheckoutPayload = {
-      customer_name: customerName.trim() || undefined,
+      customer_id: paymentMeta.customer_id,
+      customer_name: effectiveCustomerName || undefined,
+      customer_phone: paymentMeta.customer_phone?.trim() || undefined,
       vehicle_plate: vehiclePlate.trim() || undefined,
       vehicle_model: vehicleModel.trim() || undefined,
       notes,
+      ...(paymentMeta.transaction_tag && paymentMeta.transaction_tag !== 'regular'
+        ? {
+            transaction_tag: paymentMeta.transaction_tag,
+            due_date: paymentMeta.due_date || undefined,
+          }
+        : {}),
       discount_amount: manualDiscount,
       items: cart.map(cartLineToPayload),
       payments: buildPayments(method, netPayable, cashTendered, paymentMeta),
@@ -656,6 +669,8 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         canUseCashSession={canUseCashSession}
         canAccessReceipts={canAccessReceipts}
         onNavigateToReceipts={onNavigateToReceipts}
+        canAccessReceivables={canAccessReceivables}
+        onNavigateToReceivables={onNavigateToReceivables}
         onOpenGuide={onOpenWireframeModal}
         cashierName={cashierName}
         currentUser={currentUser}

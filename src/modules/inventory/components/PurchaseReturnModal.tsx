@@ -8,7 +8,7 @@ export interface PurchaseReturnPayload {
   product_id?: number;
   quantity: number;
   reason: string;
-  refund_account_code?: '1-1000' | '1-1001';
+  refund_account_code?: '1-101' | '1-102';
 }
 
 interface PurchaseReturnModalProps {
@@ -39,7 +39,7 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({ isOpen
   const [selectedProductId, setSelectedProductId] = useState<number | undefined>(undefined);
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState('');
-  const [refundAccount, setRefundAccount] = useState<'1-1000' | '1-1001'>('1-1001');
+  const [refundAccount, setRefundAccount] = useState<'1-101' | '1-102'>('1-102');
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -47,7 +47,7 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({ isOpen
     setLoading(true);
     setLoadError('');
     inventoryApi
-      .listPurchases('all')
+      .listPurchases('all', 'receipts')
       .then(setRows)
       .catch((err) => setLoadError(err instanceof Error ? err.message : 'Gagal memuat penerimaan barang.'))
       .finally(() => setLoading(false));
@@ -72,7 +72,7 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({ isOpen
     setQuantity(1);
     setReason('');
     setFormError('');
-    setRefundAccount(purchase.payment_method === 'TUNAI' ? '1-1000' : '1-1001');
+    setRefundAccount(purchase.payment_method === 'TUNAI' ? '1-101' : '1-102');
   };
 
   const submit = async () => {
@@ -239,11 +239,11 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({ isOpen
                     Refund (bila hutang sudah lunas)
                     <select
                       value={refundAccount}
-                      onChange={(e) => setRefundAccount(e.target.value as '1-1000' | '1-1001')}
+                      onChange={(e) => setRefundAccount(e.target.value as '1-101' | '1-102')}
                       className="mt-0.5 w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg"
                     >
-                      <option value="1-1000">Kas Laci (1-1000)</option>
-                      <option value="1-1001">Bank BCA (1-1001)</option>
+                      <option value="1-101">Kas Laci (1-101)</option>
+                      <option value="1-102">Bank BCA (1-102)</option>
                     </select>
                   </label>
                 </div>

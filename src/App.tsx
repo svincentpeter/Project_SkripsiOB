@@ -70,9 +70,10 @@ import { ExecutiveDashboardScreen } from './modules/dashboard';
 import { DailyReportsScreen } from './modules/reports';
 import { InventoryScreen, InventorySubView } from './modules/inventory';
 import { ExpensesScreen } from './modules/expenses';
-import { GeneralLedgerScreen } from './modules/accounting';
+import { GeneralLedgerScreen, AccountingTabKey } from './modules/accounting';
 import { FinancialStatementsScreen } from './modules/accounting';
 import { SettingsScreen } from './modules/settings';
+import { OwnerApprovalsScreen, OwnerApprovalTab } from './modules/owner/OwnerApprovalsScreen';
 import { ToastProvider, useDialog, useToast, AppNotification } from './shared/components';
 import { WireframeGuideModal } from './shared/components/WireframeGuideModal';
 import { HeaderNavbar } from './shared/components/HeaderNavbar';
@@ -101,8 +102,9 @@ import {
   expenseApi,
   mapExpense,
   expenseFormData,
+  cashApi,
 } from './services/api';
-import type { ApiJournal, ApiSale, CheckoutPayload, InventoryValuation, ApiExpenseCategory, CashBalances } from './services/api';
+import type { ApiCashSession, ApiJournal, ApiSale, CheckoutPayload, InventoryValuation, ApiExpenseCategory, CashBalances } from './services/api';
 import {
   upsertParkedOrderToSupabase,
   deleteParkedOrderFromSupabase,
@@ -143,7 +145,7 @@ function MainAppContent() {
     return isScreenPermittedForRole(screen, currentUser?.role, rolePermissions);
   };
   const can = (key: PermissionKey): boolean => hasPermission(currentUser, rolePermissions, key);
-  /** Peran yang boleh membaca saldo buku kas/bank (GET /accounting/cash-balances); laci kasir = akun 1-1000. */
+  /** Peran yang boleh membaca saldo buku kas/bank (GET /accounting/cash-balances); laci kasir = akun 1-101. */
   const canReadCash = can('expenses') || can('accounting_hub') || can('financial_reports') || can('cash_session');
 
   // Auto-redirect if activeScreen is not permitted for current user
@@ -260,7 +262,7 @@ function MainAppContent() {
 
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [expenseCategories, setExpenseCategories] = useState<ApiExpenseCategory[]>([]);
-  const [cashBalances, setCashBalances] = useState<CashBalances>({ '1-1000': 0, '1-1001': 0 });
+  const [cashBalances, setCashBalances] = useState<CashBalances>({ '1-101': 0, '1-102': 0 });
   const [mutations, setMutations] = useState<StockMutation[]>([]);
   const [accounts, setAccounts] = useState<ChartOfAccount[]>([]);
   /** Naik setiap kali server membukukan jurnal; komponen laporan memuat ulang saat nilainya berubah. */
@@ -282,7 +284,10 @@ function MainAppContent() {
   const [inventoryValuation, setInventoryValuation] = useState<InventoryValuation | null>(null);
   const [priceAudits, setPriceAudits] = useState<PriceAuditItem[]>([]);
   const [unreviewedPriceAuditCount, setUnreviewedPriceAuditCount] = useState<number>(0);
+  const [pendingCashSessions, setPendingCashSessions] = useState<ApiCashSession[]>([]);
   const [inventoryInitialSubView, setInventoryInitialSubView] = useState<InventorySubView | undefined>(undefined);
+  const [ledgerInitialTab, setLedgerInitialTab] = useState<AccountingTabKey | undefined>(undefined);
+  const [ownerApprovalInitialTab, setOwnerApprovalInitialTab] = useState<OwnerApprovalTab | undefined>(undefined);
 
   // Simulation & Modal states
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -316,6 +321,24 @@ function MainAppContent() {
   // 100% Dynamic Notifications derived directly from database records
   const notifications: AppNotification[] = React.useMemo(() => {
     const list: AppNotification[] = [];
+
+    // -1. Prioritas Tertinggi Owner: Tutup Shift Kasir Menunggu ACC Owner
+    pendingCashSessions.forEach((s) => {
+      const id = `notif-shift-${s.id}`;
+      const variance = s.variance ?? 0;
+      const hasVar = Math.abs(variance) >= 0.005;
+      list.push({
+        id,
+        type: 'CASH_SESSION_PENDING',
+        title: `ACC Tutup Shift Kasir #${s.id} (${s.user_name || 'Kasir'})`,
+        description: hasVar
+          ? `Kas fisik ${formatRupiah(s.counted_cash ?? 0)} vs buku ${formatRupiah(s.expected_cash)} (Selisih ${formatRupiah(variance)}: "${s.variance_reason || '-'}"). Klik untuk ACC di halaman Persetujuan Owner.`
+          : `Kas fisik cocok ${formatRupiah(s.counted_cash ?? 0)} dengan buku. Klik untuk ACC tutup shift di halaman Persetujuan Owner.`,
+        timestamp: 'Menunggu ACC',
+        isRead: readNotifIds.includes(id),
+        sessionId: s.id,
+      });
+    });
 
     // 0. Penentuan / Perubahan Harga Jual oleh Role Kasir & Peringatan HPP Batch Baru (Prioritas Utama Owner)
     priceAudits
@@ -388,7 +411,7 @@ function MainAppContent() {
       });
 
     return list;
-  }, [priceAudits, products, payableInvoices, readNotifIds, dismissedNotifIds]);
+  }, [pendingCashSessions, priceAudits, products, payableInvoices, readNotifIds, dismissedNotifIds]);
 
   const refreshPriceAudits = () => {
     priceAuditApi
@@ -399,6 +422,13 @@ function MainAppContent() {
       })
       .catch(() => {});
   };
+
+  const refreshPendingCashSessions = useCallback(() => {
+    cashApi
+      .sessions('PENDING_APPROVAL')
+      .then((rows) => setPendingCashSessions(rows.filter((s) => s.status === 'PENDING_APPROVAL')))
+      .catch(() => {});
+  }, []);
 
   // Data POS (katalog & nota) selalu dari server Laravel sesuai izin peran.
   // Tahap 1 memuat data inti layar aktif (katalog, jasa, saldo kas, notifikasi harga) lebih dulu secara paralel,
@@ -420,6 +450,7 @@ function MainAppContent() {
 
     if (allowed('expenses', 'accounting_hub', 'financial_reports', 'cash_session')) refreshCashBalances();
     if (allowed('inventory_view', 'accounting_hub', 'dashboard')) refreshPriceAudits();
+    if (allowed('cash_session_approve')) refreshPendingCashSessions();
 
     // Tahap 2: data riwayat & backoffice dimuat paralel di latar belakang agar tampilan langsung responsif
     Promise.all([
@@ -461,7 +492,7 @@ function MainAppContent() {
       .catch(() => {});
   };
 
-  /** Kartu stok & keselarasan nilai FIFO dengan buku besar 1-2000. */
+  /** Kartu stok & keselarasan nilai FIFO dengan buku besar 1-104. */
   const refreshStockLedger = () => {
     inventoryApi.listMovements(250).then((rows) => setMutations(rows.map(mapMovement))).catch(() => {});
     inventoryApi.valuation().then(setInventoryValuation).catch(() => {});
@@ -517,17 +548,37 @@ function MainAppContent() {
     localStorage.setItem('ob3_cart', JSON.stringify(cart));
   }, [cart]);
 
-  // Salinan akuntansi lokal lama (Tahap 4) dan penghitung laci per-browser (kini saldo buku 1-1000) tidak dipakai lagi.
+  // Salinan akuntansi lokal lama (Tahap 4) dan penghitung laci per-browser (kini saldo buku 1-101) tidak dipakai lagi.
   useEffect(() => {
     ['ob3_journals', 'ob3_expenses', 'ob3_account_balances', 'ob3_period_info', 'ob3_cash_drawer'].forEach((key) => localStorage.removeItem(key));
   }, []);
 
-  /** Server membukukan jurnal: muat ulang laporan akuntansi dan saldo kas/bank. */
+  // Pantau shift tutup kasir yang menunggu ACC Owner secara berkala (tiap 25 detik) saat Owner/approver login.
+  const canApproveShift = hasPermission(currentUser, rolePermissions, 'cash_session_approve');
+  useEffect(() => {
+    if (!currentUser || !canApproveShift) {
+      setPendingCashSessions([]);
+      return;
+    }
+    refreshPendingCashSessions();
+    const timer = window.setInterval(refreshPendingCashSessions, 25000);
+    return () => window.clearInterval(timer);
+  }, [currentUser?.id, canApproveShift, refreshPendingCashSessions]);
+
+  /** Server membukukan jurnal: muat ulang laporan akuntansi, saldo kas/bank, dan status ACC shift/nota. */
   const notifyLedgerChanged = (apiJournals: ApiJournal[]) => {
+    if (canApproveShift) refreshPendingCashSessions();
     if (apiJournals.length === 0) return;
     setLedgerVersion((v) => v + 1);
     // Saldo kas/bank hanya dibaca peran yang diizinkan (sama seperti loadPosData).
     if (canReadCash) refreshCashBalances();
+    // Jika pelunasan piutang dibukukan, muat ulang riwayat nota POS agar status BON/DP otomatis berubah ke LUNAS.
+    if (apiJournals.some((j) => j.reference_type === 'RECEIVABLE_PAYMENT') && (can('pos') || can('receipt'))) {
+      posApi
+        .listTransactions()
+        .then((apiSales) => setTransactions(apiSales.map(mapSaleToTransaction)))
+        .catch(() => {});
+    }
   };
 
   const handleCheckout = async (payload: CheckoutPayload): Promise<PosTransaction> => {
@@ -646,7 +697,7 @@ function MainAppContent() {
   // Retur pembelian: hutang dikurangi dulu, sisanya refund kas/bank; persediaan dan daftar hutang dimuat ulang.
   const handlePurchaseReturn = async (
     purchaseId: number,
-    payload: { product_id?: number; quantity: number; reason: string; refund_account_code?: '1-1000' | '1-1001' }
+    payload: { product_id?: number; quantity: number; reason: string; refund_account_code?: '1-101' | '1-102' }
   ): Promise<boolean> => {
     let res: Awaited<ReturnType<typeof inventoryApi.returnPurchase>>;
     try {
@@ -685,7 +736,7 @@ function MainAppContent() {
     return true;
   };
 
-  // Stock opname di server: FIFO + jurnal selisih persediaan (5-2000)
+  // Stock opname di server: FIFO + jurnal selisih persediaan (5-102)
   const handleStockOpname = async (items: { product_id: number; physical_qty: number }[], notes: string): Promise<boolean> => {
     if (items.length === 0) {
       toast.info('Tidak Ada Selisih', 'Stok fisik sama dengan stok sistem.');
@@ -724,13 +775,13 @@ function MainAppContent() {
       const res = await inventoryApi.postOpeningBalance();
       if (res.journal) notifyLedgerChanged([res.journal]);
       setInventoryValuation(res.valuation);
-      toast.success('Saldo Awal Dibukukan', 'Akun Persediaan 1-2000 kini sama dengan nilai stok FIFO.');
+      toast.success('Saldo Awal Dibukukan', 'Akun Persediaan 1-104 kini sama dengan nilai stok FIFO.');
     } catch (err) {
       toast.error('Gagal Membukukan Saldo Awal', errorMessage(err));
     }
   };
 
-  // Produk baru; stok awal dijurnal server sebagai saldo awal (Dr 1-2000 / Cr 3-1000)
+  // Produk baru; stok awal dijurnal server sebagai saldo awal (Dr 1-104 / Cr 3-101)
   const handleCreateProduct = async (input: CreateProductInput): Promise<boolean> => {
     try {
       const res = await inventoryApi.createProduct(productPayload(input, productCategories));
@@ -804,7 +855,7 @@ function MainAppContent() {
     }
   };
 
-  // Pelunasan hutang supplier per faktur di server (Dr 2-1000 / Cr kas atau bank)
+  // Pelunasan hutang supplier per faktur di server (Dr 2-101 / Cr kas atau bank)
   const handlePayDebt = async (paymentInput: DebtPaymentInput) => {
     try {
       const res = await inventoryApi.payPurchase(paymentInput.payable_invoice_id, debtPaymentPayload(paymentInput));
@@ -1088,13 +1139,15 @@ function MainAppContent() {
           setCart={setCart}
           onCheckout={handleCheckout}
           cashierName={currentUser.name}
-          cashInDrawer={canReadCash ? cashBalances['1-1000'] : null}
+          cashInDrawer={canReadCash ? cashBalances['1-101'] : null}
           canUseCashSession={can('cash_session')}
           timeString={timeString}
           currentUser={currentUser}
           canAccessBackoffice={isScreenPermitted('dashboard')}
           canAccessReceipts={isScreenPermitted('receipt')}
           onNavigateToReceipts={() => setActiveScreen('receipt')}
+          canAccessReceivables={can('accounts_receivable')}
+          onNavigateToReceivables={() => setActiveScreen('ledger')}
           onExitToBackoffice={() => {
             if (isScreenPermitted('dashboard')) {
               setActiveScreen('dashboard');
@@ -1116,10 +1169,13 @@ function MainAppContent() {
             activeScreen={activeScreen}
             setActiveScreen={(scr) => {
               if (scr !== 'inventory') setInventoryInitialSubView(undefined);
+              if (scr !== 'ledger') setLedgerInitialTab(undefined);
+              if (scr !== 'owner_approvals') setOwnerApprovalInitialTab(undefined);
               setActiveScreen(scr);
             }}
-            cashInDrawer={canReadCash ? cashBalances['1-1000'] : null}
+            cashInDrawer={canReadCash ? cashBalances['1-101'] : null}
             lowStockCount={lowStockCount}
+            ownerPendingCount={pendingCashSessions.length + unreviewedPriceAuditCount}
             cartCount={cartTotalQty}
             notifications={notifications}
             onMarkNotificationRead={(id) => {
@@ -1134,11 +1190,28 @@ function MainAppContent() {
               priceAuditApi.markRead().then(() => refreshPriceAudits()).catch(() => {});
             }}
             onNavigateFromNotification={(target) => {
-              if (target === 'inventory_audit_harga') {
+              if (target === 'owner_approvals_shifts') {
+                setOwnerApprovalInitialTab('shifts');
+                setActiveScreen('owner_approvals');
+              } else if (target === 'owner_approvals_price') {
+                setOwnerApprovalInitialTab('price_audits');
+                setActiveScreen('owner_approvals');
+              } else if (target === 'owner_approvals_receivables') {
+                setOwnerApprovalInitialTab('receivables_payables');
+                setActiveScreen('owner_approvals');
+              } else if (target === 'owner_approvals_history') {
+                setOwnerApprovalInitialTab('history');
+                setActiveScreen('owner_approvals');
+              } else if (target === 'inventory_audit_harga') {
                 setInventoryInitialSubView('audit_harga');
                 setActiveScreen('inventory');
+              } else if (target === 'ledger_cash') {
+                setLedgerInitialTab('cash');
+                setActiveScreen('ledger');
               } else {
                 setInventoryInitialSubView(undefined);
+                setLedgerInitialTab(undefined);
+                setOwnerApprovalInitialTab(undefined);
                 setActiveScreen(target as ActiveScreen);
               }
             }}
@@ -1179,9 +1252,35 @@ function MainAppContent() {
               />
             )}
 
+            {activeScreen === 'owner_approvals' && currentUser.role === 'OWNER' && (
+              <OwnerApprovalsScreen
+                initialTab={ownerApprovalInitialTab}
+                ledgerVersion={ledgerVersion}
+                payableInvoices={payableInvoices}
+                unreviewedPriceAuditCount={unreviewedPriceAuditCount}
+                onLedgerChanged={notifyLedgerChanged}
+                onShiftApproved={refreshPendingCashSessions}
+                onPriceAuditReviewed={refreshPriceAudits}
+                onProductsChanged={handleRefreshProducts}
+                onNavigateToReceivables={() => {
+                  setLedgerInitialTab('receivables');
+                  setActiveScreen('ledger');
+                }}
+                onNavigateToPayables={() => {
+                  setLedgerInitialTab('payables');
+                  setActiveScreen('ledger');
+                }}
+                onNavigateToCashBank={() => {
+                  setLedgerInitialTab('cash');
+                  setActiveScreen('ledger');
+                }}
+              />
+            )}
+
             {activeScreen === 'inventory' && (
               <InventoryScreen
                 initialSubView={inventoryInitialSubView}
+                defaultPpnPercent={storeSettings.default_purchase_ppn_percent ?? 11}
                 unreviewedPriceAuditCount={unreviewedPriceAuditCount}
                 onPriceAuditReviewed={refreshPriceAudits}
                 permissions={{
@@ -1226,8 +1325,8 @@ function MainAppContent() {
               <ExpensesScreen
                 expenses={expenses}
                 onAddExpense={handleAddExpense}
-                cashInDrawer={cashBalances['1-1000']}
-                bankBalance={cashBalances['1-1001']}
+                cashInDrawer={cashBalances['1-101']}
+                bankBalance={cashBalances['1-102']}
                 onVoidExpense={handleVoidExpense}
                 storeSettings={storeSettings}
               />
@@ -1236,20 +1335,24 @@ function MainAppContent() {
             {activeScreen === 'ledger' && (
               <GeneralLedgerScreen
                 ledgerVersion={ledgerVersion}
+                initialTab={ledgerInitialTab}
                 accounts={accounts}
                 products={products}
                 suppliers={suppliers}
                 payableInvoices={payableInvoices}
-                cashInDrawer={cashBalances['1-1000']}
+                cashInDrawer={cashBalances['1-101']}
+                cashDrawerLimit={storeSettings.cash_drawer_limit ?? 5000000}
                 canApproveCash={can('cash_session_approve')}
                 canMoveCash={can('cash_movement')}
                 onLedgerChanged={notifyLedgerChanged}
+                onShiftApproved={refreshPendingCashSessions}
                 onAccountsChanged={refreshAccounts}
                 onProductsChanged={handleRefreshProducts}
                 onPayablesChanged={refreshPayables}
                 canReopenPeriod={currentUser?.role === 'OWNER'}
                 canUseHub={can('accounting_hub')}
                 canUsePayables={can('accounts_payable')}
+                canUseReceivables={can('accounts_receivable')}
                 canManageFixedAssets={can('fixed_assets')}
                 canReconcileBank={can('bank_reconciliation')}
                 onAddManualJournal={handleAddManualJournal}

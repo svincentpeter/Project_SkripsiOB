@@ -138,10 +138,17 @@ const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   },
   {
     key: 'accounts_payable',
-    label: 'Buku Pembantu Hutang Supplier Tempo',
+    label: 'Buku Pembantu Utang Supplier Tempo',
     category: 'AKUNTANSI_BIAYA',
-    description: 'Pengawasan jatuh tempo faktur distributor dan formulir pelunasan hutang.',
+    description: 'Pengawasan jatuh tempo faktur distributor dan formulir pelunasan utang.',
     icon: <Building className="w-4 h-4 text-amber-600" />,
+  },
+  {
+    key: 'accounts_receivable',
+    label: 'Buku Pembantu Piutang & Pelunasan Pelanggan',
+    category: 'KASIR_POS',
+    description: 'Melihat rincian piutang per pelanggan dan menerima pelunasan tagihan lama di kasir (tunai/transfer) tanpa tercatat sebagai omzet baru.',
+    icon: <CreditCard className="w-4 h-4 text-blue-600" />,
   },
   {
     key: 'accounting_hub',
@@ -182,7 +189,7 @@ const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
     key: 'cash_session_approve',
     label: 'Setujui Tutup Shift & Selisih Kas',
     category: 'MANAJEMEN_OWNER',
-    description: 'Menyetujui hasil hitung kas shift; selisihnya dijurnal ke akun 6-1010. Titik kontrol internal — sebaiknya hanya Owner.',
+    description: 'Menyetujui hasil hitung kas shift; selisihnya dijurnal ke akun 6-110. Titik kontrol internal — sebaiknya hanya Owner.',
     icon: <CheckCircle2 className="w-4 h-4 text-indigo-600" />,
   },
 

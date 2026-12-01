@@ -127,7 +127,7 @@ export const AccountsPayableTab: React.FC<AccountsPayableTabProps> = ({
           </div>
 
           <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3.5">
-            <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Sisa Hutang Dagang (2-1000)</span>
+            <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Sisa Hutang Dagang (2-101)</span>
             <span className="text-base sm:text-lg font-black font-mono text-amber-900 block mt-0.5">
               {formatRupiah(totalRemainingDebt)}
             </span>

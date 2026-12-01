@@ -562,7 +562,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               />
               {hasActiveBatches && (
                 <p className="text-[10.5px] text-amber-700 mt-1 leading-snug">
-                  Mengikuti layer Batch FIFO aktif ({formatRupiah(referenceHpp)}) agar saldo Persediaan 1-2000 tetap akurat.
+                  Mengikuti layer Batch FIFO aktif ({formatRupiah(referenceHpp)}) agar saldo Persediaan 1-104 tetap akurat.
                 </p>
               )}
             </div>

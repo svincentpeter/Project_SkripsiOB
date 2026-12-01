@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Banknote, BookMarked, BookOpen, CalendarClock, CreditCard, ExternalLink, Factory, FileText, Landmark, ListTree, Lock, LockOpen, Plus, Scale, ShieldCheck, Wallet,
+  Banknote, BookMarked, BookOpen, CalendarClock, CreditCard, ExternalLink, Factory, FileText, Landmark, ListTree, Lock, LockOpen, Plus, Scale, ShieldCheck, Users, Wallet,
 } from 'lucide-react';
 import {
   ChartOfAccount,
@@ -23,7 +23,9 @@ import { ExportMenu } from '../../shared/export/ExportMenu';
 import { useServerData } from './hooks/useServerData';
 import {
   AccountsPayableTab,
+  AccountsReceivableTab,
   AdjustingEntryModal,
+  AdjustingJournalTab,
   BankReconciliationTab,
   CashBankTab,
   ChartOfAccountsTab,
@@ -31,8 +33,8 @@ import {
   GeneralLedgerTab,
   JournalTab,
   ManualJournalModal,
-  OpeningBalanceModal,
   OpeningBalanceTab,
+  OpeningSubTab,
   PeriodClosingModal,
   SakEmkmReportTab,
   TrialBalanceTab,
@@ -43,7 +45,9 @@ export type AccountingTabKey =
   | 'journals'
   | 'ledger'
   | 'trial-balance'
+  | 'adjusting-journals'
   | 'accounts'
+  | 'receivables'
   | 'payables'
   | 'reports'
   | 'cash'
@@ -57,14 +61,17 @@ interface GeneralLedgerScreenProps {
   suppliers?: SupplierItem[];
   payableInvoices: PayableInvoice[];
   cashInDrawer: number;
+  cashDrawerLimit?: number;
   canReopenPeriod: boolean;
   /** Akses `accounting_hub`. Tanpa itu hanya tab buku pembantu / kas yang diizinkan yang tampil. */
   canUseHub: boolean;
-  /** Izin `accounts_payable`: tab Pembantu Hutang (juga tampil dengan `accounting_hub`). */
+  /** Izin `accounts_payable`: tab Pembantu Utang (juga tampil dengan `accounting_hub`). */
   canUsePayables?: boolean;
+  /** Izin `accounts_receivable`: tab Pembantu Piutang & Pelunasan Pelanggan (juga untuk Kasir). */
+  canUseReceivables?: boolean;
   /** Izin `fixed_assets`: register aset tetap & penyusutan. */
   canManageFixedAssets?: boolean;
-  /** Izin `bank_reconciliation`: rekonsiliasi Bank BCA (1-1001). */
+  /** Izin `bank_reconciliation`: rekonsiliasi Bank BCA (1-102). */
   canReconcileBank?: boolean;
   onAddManualJournal: (payload: ManualJournalPayload) => Promise<boolean>;
   onReverseJournal: (journal: JournalEntry, reason: string) => Promise<boolean>;
@@ -86,6 +93,8 @@ interface GeneralLedgerScreenProps {
   onProductsChanged?: () => void;
   /** Dipanggil setelah saldo awal utang dicatat agar daftar faktur hutang disegarkan. */
   onPayablesChanged?: () => void;
+  /** Dipanggil setelah Owner menyetujui (ACC) shift kasir agar notifikasi lonceng langsung diperbarui. */
+  onShiftApproved?: () => void;
 }
 
 const TABS: { id: AccountingTabKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -93,8 +102,10 @@ const TABS: { id: AccountingTabKey; label: string; icon: React.ComponentType<{ c
   { id: 'journals', label: 'Jurnal Umum', icon: BookOpen },
   { id: 'ledger', label: 'Buku Besar', icon: BookMarked },
   { id: 'trial-balance', label: 'Neraca Saldo', icon: Scale },
+  { id: 'adjusting-journals', label: 'Jurnal Penyesuaian', icon: CalendarClock },
   { id: 'accounts', label: 'Daftar Akun (COA)', icon: ListTree },
-  { id: 'payables', label: 'Pembantu Hutang', icon: CreditCard },
+  { id: 'receivables', label: 'Pembantu Piutang', icon: Users },
+  { id: 'payables', label: 'Pembantu Utang', icon: CreditCard },
   { id: 'reports', label: 'Laporan Keuangan', icon: FileText },
   { id: 'cash', label: 'Kas & Bank', icon: Wallet },
   { id: 'fixed-assets', label: 'Aset Tetap', icon: Factory },
@@ -104,6 +115,7 @@ const TABS: { id: AccountingTabKey; label: string; icon: React.ComponentType<{ c
 interface TabAccess {
   hub: boolean;
   payables: boolean;
+  receivables: boolean;
   cash: boolean;
   fixedAssets: boolean;
   bankRecon: boolean;
@@ -115,6 +127,7 @@ const isTabAllowed = (id: AccountingTabKey, access: TabAccess): boolean => {
   if (id === 'fixed-assets') return access.fixedAssets;
   if (id === 'bank-recon') return access.bankRecon;
   if (id === 'payables') return access.hub || access.payables;
+  if (id === 'receivables') return access.hub || access.receivables;
   return access.hub;
 };
 
@@ -125,9 +138,11 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
   suppliers = [],
   payableInvoices,
   cashInDrawer,
+  cashDrawerLimit = 5000000,
   canReopenPeriod,
   canUseHub,
   canUsePayables = false,
+  canUseReceivables = false,
   canManageFixedAssets = false,
   canReconcileBank = false,
   onAddManualJournal,
@@ -144,21 +159,33 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
   onAccountsChanged,
   onProductsChanged,
   onPayablesChanged,
+  onShiftApproved,
 }) => {
   const access: TabAccess = {
     hub: canUseHub,
     payables: canUsePayables,
+    receivables: canUseReceivables,
     cash: canApproveCash || canMoveCash,
     fixedAssets: canManageFixedAssets,
     bankRecon: canReconcileBank,
   };
   const visibleTabs = TABS.filter((t) => isTabAllowed(t.id, access));
   const [selectedTab, setSelectedTab] = useState<AccountingTabKey>(initialTab);
+  useEffect(() => {
+    if (initialTab) setSelectedTab(initialTab);
+  }, [initialTab]);
+  const [openingSubTab, setOpeningSubTab] = useState<OpeningSubTab>('sync');
   const [focusedLedgerAccount, setFocusedLedgerAccount] = useState<string | undefined>(undefined);
   const activeTab = visibleTabs.some((t) => t.id === selectedTab) ? selectedTab : visibleTabs[0]?.id;
+  const onPayablesChangedRef = useRef(onPayablesChanged);
+  onPayablesChangedRef.current = onPayablesChanged;
+  useEffect(() => {
+    if (activeTab === 'payables') {
+      onPayablesChangedRef.current?.();
+    }
+  }, [activeTab, ledgerVersion]);
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [isClosingOpen, setIsClosingOpen] = useState(false);
-  const [isOpeningOpen, setIsOpeningOpen] = useState(false);
   const [isAdjustingOpen, setIsAdjustingOpen] = useState(false);
   const toast = useToast();
   const dialog = useDialog();
@@ -166,6 +193,11 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
   const openAccountLedger = (accountCode: string) => {
     setFocusedLedgerAccount(accountCode);
     setSelectedTab('ledger');
+  };
+
+  const openOpeningSubTab = (sub: OpeningSubTab) => {
+    setOpeningSubTab(sub);
+    setSelectedTab('opening-balance');
   };
 
   // Hanya POST yang ditangkap: pekerjaan setelah sukses di luar catch agar galat UI tidak tampil sebagai "ditolak" untuk AJP yang sudah dibukukan.
@@ -180,9 +212,8 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
     return true;
   };
 
-  // Endpoint periode & saldo awal khusus accounting_hub: tanpa akses itu jangan kirim permintaan.
+  // Endpoint periode khusus accounting_hub: tanpa akses itu jangan kirim permintaan.
   const periods = useServerData(() => (canUseHub ? accountingApi.periods() : Promise.resolve(null)), [ledgerVersion, canUseHub]);
-  const opening = useServerData(() => (canUseHub ? accountingApi.openingBalance() : Promise.resolve(null)), [ledgerVersion, canUseHub]);
 
   const lockDate = periods.data?.lock_date ?? null;
   const latestClosing = periods.data?.closings.find((c) => !c.reopened_at) ?? null;
@@ -241,34 +272,16 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
             )}
 
             {canUseHub && (
-              <button type="button" onClick={() => setSelectedTab('opening-balance')}
-                className={`px-3.5 py-2 text-xs font-bold rounded-xl border flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'opening-balance'
-                    ? 'text-white bg-amber-600 border-amber-700'
-                    : 'text-amber-900 bg-amber-100 hover:bg-amber-200 border-amber-200'
-                }`}>
-                <Landmark className="w-3.5 h-3.5" />
-                <span>Saldo Awal</span>
-              </button>
-            )}
-            {onNavigateToFinancials && (
-              <button type="button" onClick={onNavigateToFinancials}
-                className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl flex items-center gap-1.5 cursor-pointer">
-                <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-                <span>Laporan Keuangan</span>
-              </button>
-            )}
-            {canUseHub && (
               <button type="button" onClick={() => setIsAdjustingOpen(true)}
-                className="px-3.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl flex items-center gap-1.5 cursor-pointer">
-                <CalendarClock className="w-3.5 h-3.5" />
+                className="px-3 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                <CalendarClock className="w-3.5 h-3.5 shrink-0" />
                 <span>AJP Akrual / Dibayar di Muka</span>
               </button>
             )}
             {canUseHub && (
               <button type="button" onClick={() => setIsManualOpen(true)}
-                className="px-3.5 py-2 text-xs font-extrabold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer">
-                <Plus className="w-4 h-4" />
+                className="px-3 py-2 text-xs font-extrabold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap">
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>Jurnal Penyesuaian</span>
               </button>
             )}
@@ -283,9 +296,9 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
             tabs: AccountingTabKey[];
           };
           const groups: GroupDef[] = [
-            { id: 'bookkeeping', label: 'Pembukuan', icon: BookOpen, tabs: ['opening-balance', 'journals', 'ledger', 'trial-balance'] },
+            { id: 'bookkeeping', label: 'Pembukuan', icon: BookOpen, tabs: ['opening-balance', 'journals', 'ledger', 'trial-balance', 'adjusting-journals'] },
             { id: 'treasury', label: 'Kas & Bank', icon: Wallet, tabs: ['cash', 'bank-recon'] },
-            { id: 'payables', label: 'Hutang Supplier', icon: CreditCard, tabs: ['payables'] },
+            { id: 'payables', label: 'Utang & Piutang', icon: CreditCard, tabs: ['receivables', 'payables'] },
             { id: 'master', label: 'Aset & Akun', icon: ListTree, tabs: ['accounts', 'fixed-assets'] },
             { id: 'reports', label: 'Laporan SAK EMKM', icon: FileText, tabs: ['reports'] },
           ];
@@ -304,7 +317,7 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
               <div
                 role="tablist"
                 aria-label="Menu utama akuntansi"
-                className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold"
+                className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold overflow-x-auto scrollbar-none"
               >
                 {visibleGroups.map((group) => {
                   const Icon = group.icon;
@@ -342,7 +355,7 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
               </div>
 
               {activeGroup && activeGroup.allowedTabs.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs">
+                <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-0.5 text-xs overflow-x-auto scrollbar-none">
                   {activeGroup.allowedTabs.map((tabId) => {
                     const meta = TABS.find((t) => t.id === tabId);
                     if (!meta) return null;
@@ -375,7 +388,8 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
         {activeTab === 'opening-balance' && (
           <OpeningBalanceTab
             refreshKey={ledgerVersion}
-            cashInDrawer={cashInDrawer}
+            isOwner={canReopenPeriod}
+            initialSubTab={openingSubTab}
             products={products}
             suppliers={suppliers}
             onLedgerChanged={onLedgerChanged}
@@ -384,7 +398,9 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
             onNavigateToTrialBalance={() => setSelectedTab('trial-balance')}
             onNavigateToLedger={openAccountLedger}
             onNavigateToAccounts={() => setSelectedTab('accounts')}
+            onNavigateToReceivables={() => setSelectedTab('receivables')}
             onNavigateToPayables={() => setSelectedTab('payables')}
+            onNavigateToFixedAssets={canManageFixedAssets ? () => setSelectedTab('fixed-assets') : undefined}
           />
         )}
         {activeTab === 'journals' && (
@@ -398,16 +414,39 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
             refreshKey={ledgerVersion}
             onNavigateToReports={() => setSelectedTab('reports')}
             onOpenLedger={openAccountLedger}
-            onOpenOpeningBalance={() => setSelectedTab('opening-balance')}
+            onOpenOpeningBalance={() => openOpeningSubTab('sync')}
+          />
+        )}
+        {activeTab === 'adjusting-journals' && (
+          <AdjustingJournalTab
+            refreshKey={ledgerVersion}
+            onOpenAjpModal={() => setIsAdjustingOpen(true)}
+            onOpenManualModal={() => setIsManualOpen(true)}
           />
         )}
         {activeTab === 'accounts' && (
           <ChartOfAccountsTab accounts={accounts} onAccountsChanged={onAccountsChanged ?? (() => {})} />
         )}
+        {activeTab === 'receivables' && (
+          <AccountsReceivableTab
+            refreshKey={ledgerVersion}
+            onLedgerChanged={onLedgerChanged}
+            onNavigateToLedger={canUseHub ? openAccountLedger : undefined}
+            onNavigateToOpeningReceivables={canUseHub ? () => openOpeningSubTab('sync') : undefined}
+          />
+        )}
         {activeTab === 'payables' && <AccountsPayableTab invoices={payableInvoices} cashInDrawer={cashInDrawer} onPayDebt={onPayDebt} />}
         {activeTab === 'reports' && <SakEmkmReportTab refreshKey={ledgerVersion} />}
         {activeTab === 'cash' && (
-          <CashBankTab refreshKey={ledgerVersion} canApprove={canApproveCash} canMove={canMoveCash} onLedgerChanged={onLedgerChanged} />
+          <CashBankTab
+            refreshKey={ledgerVersion}
+            canApprove={canApproveCash}
+            canMove={canMoveCash}
+            cashInDrawer={cashInDrawer}
+            cashDrawerLimit={cashDrawerLimit}
+            onLedgerChanged={onLedgerChanged ?? (() => {})}
+            onShiftApproved={onShiftApproved}
+          />
         )}
         {activeTab === 'fixed-assets' && <FixedAssetsTab refreshKey={ledgerVersion} onJournalsPosted={onLedgerChanged} />}
         {activeTab === 'bank-recon' && <BankReconciliationTab refreshKey={ledgerVersion} onJournalsPosted={onLedgerChanged} lockDate={lockDate} />}
@@ -429,7 +468,6 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
             lockDate={lockDate}
             onConfirm={onClosePeriod}
           />
-          <OpeningBalanceModal isOpen={isOpeningOpen} onClose={() => setIsOpeningOpen(false)} onSubmit={onPostOpeningBalance} />
         </>
       )}
     </div>

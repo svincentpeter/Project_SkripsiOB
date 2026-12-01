@@ -749,7 +749,7 @@ export const WireframeGuideModal: React.FC<WireframeGuideModalProps> = ({
                     <span>Bagaimana jika uang di laci kasir selisih saat toko tutup?</span>
                   </h4>
                   <p className="text-slate-600">
-                    <strong>Solusi:</strong> Pertama, cek menu <strong>Biaya Toko</strong>, biasanya ada staf yang mengambil uang untuk bensin atau makan yang belum dicatat di sistem. Kedua, cek menu <strong>Riwayat Struk</strong> untuk memastikan tidak ada nota kasir yang dobel atau nota yang belum diselesaikan pembayarannya. Jika tetap selisih, tulis alasannya saat <strong>Tutup Shift</strong>; setelah pemilik menyetujui, selisih dijurnal ke akun 6-1010 Selisih Kas Kasir.
+                    <strong>Solusi:</strong> Pertama, cek menu <strong>Biaya Toko</strong>, biasanya ada staf yang mengambil uang untuk bensin atau makan yang belum dicatat di sistem. Kedua, cek menu <strong>Riwayat Struk</strong> untuk memastikan tidak ada nota kasir yang dobel atau nota yang belum diselesaikan pembayarannya. Jika tetap selisih, tulis alasannya saat <strong>Tutup Shift</strong>; setelah pemilik menyetujui, selisih dijurnal ke akun 6-110 Selisih Kas Kasir.
                   </p>
                 </div>
 

@@ -256,7 +256,7 @@ export const ExecutiveDashboardScreen: React.FC<ExecutiveDashboardScreenProps> =
   const paymentBreakdown = month.payment_mix;
   const allTxTotal = PAYMENT_GROUPS.reduce((acc, g) => acc + paymentBreakdown[g], 0) || 1;
 
-  // 9. Komposisi pendapatan bulan berjalan dari jurnal: 4-1000 ban vs 4-1001 jasa
+  // 9. Komposisi pendapatan bulan berjalan dari jurnal: 4-101 ban vs 4-102 jasa
   const productRevenue = month.goods_revenue;
   const serviceRevenue = month.service_revenue;
   const monthGrossMargin = month.net_revenue > 0 ? ((month.gross_profit / month.net_revenue) * 100).toFixed(1) : '0.0';

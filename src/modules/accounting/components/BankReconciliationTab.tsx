@@ -5,6 +5,7 @@ import { sakEmkmApi } from '../../../services/api/sakEmkmApi';
 import { currentMonth, localDate, monthLabel } from '../../../services/accountingPeriod';
 import type { BankStatementLine, OutstandingLedgerItem } from '../../../shared/types/sakEmkm';
 import { TablePagination, useDialog, usePagination, useToast } from '../../../shared/components';
+import { formatAutoNumeric } from '../../../shared/components/MoneyInput';
 import { ExportMenu } from '../../../shared/export/ExportMenu';
 import { formatDateIndo, formatRupiah, parseDecimalRupiah } from '../../../shared/utils/formatters';
 import { groupCandidates, groupGapCents } from '../bankGroupMatch';
@@ -161,7 +162,7 @@ export const BankReconciliationTab: React.FC<BankReconciliationTabProps> = ({ re
 
   const postAdjustment = async (line: BankStatementLine) => {
     // Setoran QRIS/transfer yang belum dicocokkan akan terbukukan dua kali bila dicatat sebagai bunga.
-    const what = line.amount < 0 ? 'biaya administrasi bank (6-1012)' : 'bunga bank (4-3000)';
+    const what = line.amount < 0 ? 'biaya administrasi bank (6-112)' : 'bunga bank (4-201)';
     const ok = await dialog.confirm({
       title: line.amount < 0 ? 'Bukukan Biaya Administrasi Bank?' : 'Bukukan Pendapatan Bunga Bank?',
       message:
@@ -191,7 +192,7 @@ export const BankReconciliationTab: React.FC<BankReconciliationTabProps> = ({ re
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5 text-xs">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-base font-black text-slate-900 flex items-center gap-1.5"><Banknote className="w-5 h-5 text-blue-600" />Rekonsiliasi Bank BCA (1-1001)</h2>
+          <h2 className="text-base font-black text-slate-900 flex items-center gap-1.5"><Banknote className="w-5 h-5 text-blue-600" />Rekonsiliasi Bank BCA (1-102)</h2>
           <p className="text-slate-500">Cocokkan mutasi rekening koran dengan jurnal bank; mutasi yang hanya ada di bank dibukukan sebagai biaya admin atau bunga.</p>
         </div>
         <div className="flex items-end gap-2">
@@ -216,8 +217,16 @@ export const BankReconciliationTab: React.FC<BankReconciliationTabProps> = ({ re
             <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
               <span className="font-bold text-slate-700 block">Menurut rekening koran</span>
               <div className="flex items-center gap-2">
-                <input type="text" inputMode="decimal" value={balanceText} onChange={(e) => setBalanceText(e.target.value)} placeholder="0,00"
-                  title={FORMAT_HINT} className={`${field} w-full font-mono text-right`} aria-label="Saldo akhir rekening koran (Rp)" />
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={balanceText}
+                  onChange={(e) => setBalanceText(formatAutoNumeric(e.target.value, { allowDecimal: true }).display)}
+                  placeholder="0,00"
+                  title={FORMAT_HINT}
+                  className={`${field} w-full font-mono tabular-nums text-right`}
+                  aria-label="Saldo akhir rekening koran (Rp)"
+                />
                 <button type="button" onClick={saveBalance} disabled={busy} className={`${button} text-white bg-slate-800 hover:bg-slate-900`}>Simpan</button>
               </div>
               <p>+ Setoran dalam perjalanan <span className="font-mono float-right">{formatRupiah(r.deposits_in_transit)}</span></p>
@@ -226,7 +235,7 @@ export const BankReconciliationTab: React.FC<BankReconciliationTabProps> = ({ re
             </div>
             <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
               <span className="font-bold text-slate-700 block">Menurut buku besar</span>
-              <p>Saldo 1-1001 per {formatDateIndo(r.end_date)} <span className="font-mono float-right">{formatRupiah(r.book_balance)}</span></p>
+              <p>Saldo 1-102 per {formatDateIndo(r.end_date)} <span className="font-mono float-right">{formatRupiah(r.book_balance)}</span></p>
               <p>+ Penerimaan bank belum dicatat <span className="font-mono float-right">{formatRupiah(r.unrecorded_credits)}</span></p>
               <p>− Pengeluaran bank belum dicatat <span className="font-mono float-right">{formatRupiah(r.unrecorded_debits)}</span></p>
               <p className="font-black">Saldo buku disesuaikan <span className="font-mono float-right">{formatRupiah(r.adjusted_book_balance)}</span></p>
@@ -258,8 +267,14 @@ export const BankReconciliationTab: React.FC<BankReconciliationTabProps> = ({ re
             </label>
             <label className="block">
               <span className="block font-bold text-slate-700 mb-1">Nominal</span>
-              <input type="text" inputMode="decimal" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} placeholder="0,00"
-                className={`${field} font-mono text-right`} />
+              <input
+                type="text"
+                inputMode="decimal"
+                value={draft.amount}
+                onChange={(e) => setDraft({ ...draft, amount: formatAutoNumeric(e.target.value, { allowDecimal: true }).display })}
+                placeholder="0,00"
+                className={`${field} font-mono tabular-nums text-right`}
+              />
             </label>
             <button type="submit" disabled={busy} className={`${button} text-white bg-blue-600 hover:bg-blue-700`}><Plus className="w-4 h-4" />Tambah</button>
             <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={`${button} text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200`}>

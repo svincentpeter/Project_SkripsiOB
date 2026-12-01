@@ -7,7 +7,7 @@ import { MoneyInput } from '../../../shared/components/MoneyInput';
 import { useToast } from '../../../shared/components';
 
 interface CashShiftControlProps {
-  /** Saldo buku kas laci (akun 1-1000); null bila peran tidak boleh membaca saldo kas. */
+  /** Saldo buku kas laci (akun 1-101); null bila peran tidak boleh membaca saldo kas. */
   cashInDrawer: number | null;
   /** Izin `cash_session`: membuka dan menutup shift kasir. */
   enabled: boolean;
@@ -17,7 +17,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Terja
 
 /**
  * Shift kasir di POS. Buka shift = hitung kas awal laci; tutup shift = hitung kas fisik, alasan wajib bila berbeda
- * dari kas seharusnya. Selisih dijurnal ke 6-1010 saat pemilik menyetujui (Buku Besar → Kas & Bank).
+ * dari kas seharusnya. Selisih dijurnal ke 6-110 saat pemilik menyetujui (Buku Besar → Kas & Bank).
  */
 export const CashShiftControl: React.FC<CashShiftControlProps> = ({ cashInDrawer, enabled }) => {
   const toast = useToast();
@@ -54,7 +54,7 @@ export const CashShiftControl: React.FC<CashShiftControlProps> = ({ cashInDrawer
     return (
       <div
         className="h-9 flex items-center gap-1.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold"
-        title="Saldo buku kas laci (akun 1-1000)"
+        title="Saldo buku kas laci (akun 1-101)"
       >
         <Banknote className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
         <span className="hidden md:inline text-[11px] text-emerald-800">Kas Laci:</span>

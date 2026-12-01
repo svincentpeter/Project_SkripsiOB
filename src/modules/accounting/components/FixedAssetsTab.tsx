@@ -78,7 +78,7 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
         title: `Batalkan Aset ${asset.code}?`,
         message:
           `${asset.code} sudah disusutkan ${formatRupiah(asset.accumulated_depreciation - asset.opening_accumulated_depreciation)}. ` +
-          'Pembatalan membalik penyusutannya per bulan (Dr 1-3999 / Cr 6-1011, bertanggal akhir tiap bulan penyusutan)' +
+          'Pembatalan membalik penyusutannya per bulan (Dr 1-202 / Cr 6-111, bertanggal akhir tiap bulan penyusutan)' +
           (asset.journal_entry_number ? ' dan jurnal perolehannya (bertanggal hari ini). ' : '. ') +
           'Hanya bisa bila semua bulan penyusutannya belum ditutup. ' +
           'Setelah itu catat ulang aset dengan data yang benar. Lanjutkan?',
@@ -105,8 +105,8 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
         title: `Koreksi Saldo Awal Buku Besar ${asset.code}?`,
         message:
           `Apakah nilai ${asset.code} juga salah di Saldo Awal buku besar?\n\n` +
-          `Ya = keluarkan juga dari buku besar hari ini (Dr 3-1000 Modal ${formatRupiah(asset.acquisition_cost - asset.opening_accumulated_depreciation)}, ` +
-          `Dr 1-3999 ${formatRupiah(asset.opening_accumulated_depreciation)} / Cr 1-3000 ${formatRupiah(asset.acquisition_cost)}).\n` +
+          `Ya = keluarkan juga dari buku besar hari ini (Dr 3-101 Modal ${formatRupiah(asset.acquisition_cost - asset.opening_accumulated_depreciation)}, ` +
+          `Dr 1-202 ${formatRupiah(asset.opening_accumulated_depreciation)} / Cr 1-201 ${formatRupiah(asset.acquisition_cost)}).\n` +
           'Tidak = hanya hapus dari register (entri register ganda, buku besar sudah benar).',
         confirmLabel: 'Ya, Koreksi Buku Besar',
         cancelLabel: 'Tidak, Hanya Register',
@@ -146,7 +146,7 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-black text-slate-900">Register Aset Tetap</h2>
-          <p className="text-slate-500">Buku pembantu akun 1-3000 (harga perolehan) dan 1-3999 (akumulasi penyusutan), metode garis lurus.</p>
+          <p className="text-slate-500">Buku pembantu akun 1-201 (harga perolehan) dan 1-202 (akumulasi penyusutan), metode garis lurus.</p>
         </div>
         <button type="button" onClick={() => setIsFormOpen(true)}
           className="px-3.5 py-2 font-extrabold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center gap-1.5 cursor-pointer">
@@ -174,7 +174,7 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
             <span className="text-base font-black text-slate-900">{matchesLedger ? 'Cocok' : 'Ada selisih'}</span>
             {!matchesLedger && (
               <span className="block text-[10px] text-rose-800">
-                1-3000 {formatRupiah(summary.difference_cost)} • 1-3999 {formatRupiah(summary.difference_accumulated)}
+                1-201 {formatRupiah(summary.difference_cost)} • 1-202 {formatRupiah(summary.difference_accumulated)}
               </span>
             )}
           </div>
@@ -185,7 +185,7 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h3 className="font-black text-slate-900 flex items-center gap-1.5"><CalendarCheck className="w-4 h-4 text-blue-600" />Penyusutan Bulanan</h3>
-            <p className="text-slate-500">Satu jurnal per bulan (Dr 6-1011 / Cr 1-3999) bertanggal akhir bulan. Wajib sebelum tutup buku.</p>
+            <p className="text-slate-500">Satu jurnal per bulan (Dr 6-111 / Cr 1-202) bertanggal akhir bulan. Wajib sebelum tutup buku.</p>
           </div>
           <div className="flex items-end gap-2">
             <label className="block">

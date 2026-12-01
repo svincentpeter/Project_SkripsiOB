@@ -72,14 +72,14 @@ export const CalkView: React.FC<{ calk: CalkReport }> = ({ calk }) => {
           <Rows rows={[
             ...n.receivables.customers.map((c) => ({ label: c.customer_name, value: c.amount })),
             ...(n.receivables.other_adjustments !== 0 ? [{ label: 'Penyesuaian lain (selisih historis)', value: n.receivables.other_adjustments }] : []),
-            { label: 'Jumlah piutang usaha (1-1002)', value: n.receivables.ledger_balance, strong: true },
+            { label: 'Jumlah piutang usaha (1-103)', value: n.receivables.ledger_balance, strong: true },
           ]} />
         </Note>
       )}
 
-      <Note n={5 + offset} title="Persediaan">
+      <Note n={5 + offset} title="Persediaan Barang Dagang">
         <Rows rows={[
-          { label: 'Persediaan ban (1-2000), metode FIFO', value: n.inventory.ledger_balance, strong: true },
+          { label: 'Persediaan Barang Dagang (1-104), metode FIFO', value: n.inventory.ledger_balance, strong: true },
           ...n.inventory.breakdown.map((b) => ({ label: `${b.category} (${b.quantity} unit)`, value: b.value })),
         ]} />
         {n.inventory.breakdown_as_of
@@ -87,10 +87,10 @@ export const CalkView: React.FC<{ calk: CalkReport }> = ({ calk }) => {
           : <p>Rincian per kategori hanya tersedia untuk bulan berjalan.</p>}
       </Note>
 
-      <Note n={6 + offset} title="Beban Dibayar di Muka dan Beban yang Masih Harus Dibayar">
+      <Note n={6 + offset} title="Beban Dibayar di Muka dan Beban Yang Masih Harus Dibayar">
         <Rows rows={[
-          { label: 'Beban dibayar di muka (1-1100)', value: n.prepaid_expenses.balance },
-          { label: 'Beban yang masih harus dibayar (2-1100)', value: n.accrued_expenses.balance },
+          { label: 'Beban Dibayar di Muka (1-105)', value: n.prepaid_expenses.balance },
+          { label: 'Beban Yang Masih Harus Dibayar (2-102)', value: n.accrued_expenses.balance },
         ]} />
       </Note>
 
@@ -127,8 +127,8 @@ export const CalkView: React.FC<{ calk: CalkReport }> = ({ calk }) => {
           </table>
         </div>
         <p>
-          Beban penyusutan bulan ini {formatRupiah(fa.depreciation_expense)}. Saldo buku besar: 1-3000 {formatRupiah(fa.ledger_cost)},
-          1-3999 {formatRupiah(fa.ledger_accumulated)}.
+          Beban Penyusutan Peralatan (6-111) bulan ini {formatRupiah(fa.depreciation_expense)}. Saldo buku besar: 1-201 Peralatan Toko &amp; Bengkel {formatRupiah(fa.ledger_cost)},
+          1-202 Akumulasi Penyusutan Peralatan {formatRupiah(fa.ledger_accumulated)}.
         </p>
       </Note>
 
@@ -136,7 +136,7 @@ export const CalkView: React.FC<{ calk: CalkReport }> = ({ calk }) => {
         <Rows rows={[
           ...n.payables.suppliers.map((s) => ({ label: s.supplier_name, value: s.amount })),
           ...(n.payables.other_adjustments !== 0 ? [{ label: 'Penyesuaian lain (selisih historis)', value: n.payables.other_adjustments }] : []),
-          { label: 'Jumlah utang usaha (2-1000)', value: n.payables.ledger_balance, strong: true },
+          { label: 'Jumlah utang usaha (2-101)', value: n.payables.ledger_balance, strong: true },
         ]} />
       </Note>
 

@@ -39,11 +39,11 @@ describe('cashApi', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await cashApi.close(12, { counted_cash: 1250000, variance_reason: 'Kurang kembalian' });
-    await cashApi.createMovement({ type: 'DRAWING', date: '2026-10-02', amount: 200000, account_code: '1-1001', description: 'Prive' });
+    await cashApi.createMovement({ type: 'DRAWING', date: '2026-10-02', amount: 200000, account_code: '1-102', description: 'Prive' });
 
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/cash-sessions\/12\/close$/);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ counted_cash: 1250000, variance_reason: 'Kurang kembalian' });
     expect(fetchMock.mock.calls[1][0]).toMatch(/\/cash-movements$/);
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ type: 'DRAWING', account_code: '1-1001', amount: 200000 });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ type: 'DRAWING', account_code: '1-102', amount: 200000 });
   });
 });

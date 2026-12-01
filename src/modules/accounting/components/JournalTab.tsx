@@ -17,7 +17,7 @@ interface JournalTabProps {
 
 const TYPE_GROUPS: { id: string; label: string; types: string[] }[] = [
   { id: 'ALL', label: 'Semua', types: [] },
-  { id: 'OPENING', label: 'Saldo Awal', types: ['ACCOUNT_OPENING', 'OPENING_BALANCE', 'RECEIVABLE_OPENING', 'PAYABLE_OPENING'] },
+  { id: 'OPENING', label: 'Saldo Awal', types: ['SALDO_AWAL', 'ACCOUNT_OPENING', 'OPENING_BALANCE', 'RECEIVABLE_OPENING', 'PAYABLE_OPENING', 'OPENING_REVERSAL'] },
   { id: 'SALE', label: 'Penjualan', types: ['POS_SALE', 'POS_SALE_VOID', 'SALES_RETURN'] },
   { id: 'PURCHASE', label: 'Pembelian', types: ['PURCHASE', 'PURCHASE_RETURN', 'GOODS_RECEIPT_CANCEL'] },
   { id: 'EXPENSE', label: 'Biaya', types: ['EXPENSE', 'VOID_EXPENSE'] },
@@ -39,7 +39,9 @@ const TYPE_BADGE: Record<string, string> = {
   SALES_RETURN: 'RETUR',
   PURCHASE_RETURN: 'RETUR',
   GOODS_RECEIPT_CANCEL: 'PEMBALIK',
+  SALDO_AWAL: 'SALDO AWAL',
   ACCOUNT_OPENING: 'SALDO AWAL',
+  OPENING_REVERSAL: 'BATAL SALDO AWAL',
   OPENING_BALANCE: 'SALDO AWAL PERSEDIAAN',
   RECEIVABLE_OPENING: 'SALDO AWAL PIUTANG',
   RECEIVABLE_PAYMENT: 'PELUNASAN PIUTANG',
@@ -91,6 +93,10 @@ export const JournalTab: React.FC<JournalTabProps> = ({ refreshKey = 0, onOpenMa
   };
   const changeGroup = (id: string) => {
     setGroupId(id);
+    if (id === 'OPENING') {
+      // Jurnal saldo awal bisa bertanggal pada bulan cut-over awal (mis. Oktober), sehingga tampilkan semua periode.
+      setPeriod({ kind: 'all' });
+    }
     setPage(1);
   };
   const submitSearch = (e: React.FormEvent) => {
@@ -125,13 +131,6 @@ export const JournalTab: React.FC<JournalTabProps> = ({ refreshKey = 0, onOpenMa
           </div>
           <div className="flex items-center gap-2">
             <ExportMenu reportId="journal" data={journals} ctx={{ periodLabel: range.label, startDate: range.start_date, endDate: range.end_date }} />
-            {onOpenManualModal && (
-              <button type="button" onClick={onOpenManualModal}
-                className="px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer">
-                <Plus className="w-4 h-4" />
-                <span>Jurnal Penyesuaian</span>
-              </button>
-            )}
           </div>
         </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Clock, HelpCircle, LogOut, Receipt, Search, X } from 'lucide-react';
+import { ArrowLeft, Clock, HelpCircle, LogOut, Receipt, Search, Users, X } from 'lucide-react';
 import { UserSession } from '../../../shared/types';
 import { CashShiftControl } from './CashShiftControl';
 import logoOmahBan from '../../../assets/brand/logo-omah-ban.png';
@@ -16,6 +16,8 @@ interface PosHeaderProps {
   canUseCashSession: boolean;
   canAccessReceipts: boolean;
   onNavigateToReceipts?: () => void;
+  canAccessReceivables?: boolean;
+  onNavigateToReceivables?: () => void;
   onOpenGuide?: () => void;
   cashierName: string;
   currentUser?: UserSession | null;
@@ -34,13 +36,15 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
   canUseCashSession,
   canAccessReceipts,
   onNavigateToReceipts,
+  canAccessReceivables = false,
+  onNavigateToReceivables,
   onOpenGuide,
   cashierName,
   currentUser,
   onRequestLogout,
 }) => {
   return (
-    <header className="w-full min-h-14 py-2 sm:py-0 sm:h-14 px-3 sm:px-4 bg-white border-b border-slate-200 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 z-20">
+    <header className="w-full min-h-14 py-2 lg:py-0 lg:h-14 px-3 sm:px-4 bg-white border-b border-slate-200 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-3 shrink-0 z-20">
       {/* Kiri: Navigasi Backoffice / Identitas Kasir */}
       <div className="flex items-center gap-2.5 shrink-0">
         {canAccessBackoffice && onExitToBackoffice ? (
@@ -68,8 +72,8 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
         )}
       </div>
 
-      {/* Tengah (Desktop) / Baris ke-2 Penuh (Mobile): Pencarian Cepat */}
-      <div className="relative order-3 w-full sm:order-none sm:w-auto sm:flex-1 sm:max-w-xl min-w-0">
+      {/* Tengah (Desktop >=1024px) / Baris ke-2 Penuh (Mobile & Tablet): Pencarian Cepat */}
+      <div className="relative order-3 w-full lg:order-none lg:w-auto lg:flex-1 lg:max-w-xl min-w-0">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
         <input
           ref={searchInputRef}
@@ -93,7 +97,7 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
             <X className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+          <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
             F2
           </kbd>
         )}
@@ -131,6 +135,18 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
           >
             <Receipt className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             <span className="hidden md:inline">Riwayat Struk</span>
+          </button>
+        )}
+
+        {canAccessReceivables && onNavigateToReceivables && (
+          <button
+            type="button"
+            onClick={onNavigateToReceivables}
+            className="h-9 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 active:scale-[0.98] text-xs font-semibold transition-[background-color,border-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
+            title="Terima Pelunasan Piutang Pelanggan (Buku Pembantu Piutang)"
+          >
+            <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <span className="hidden md:inline">Piutang</span>
           </button>
         )}
 

@@ -228,6 +228,20 @@ export const ThermalReceiptScreen: React.FC<ThermalReceiptScreenProps> = ({
         </span>
       );
     }
+    if (tx.status === 'BELUM_LUNAS') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-200">
+          BON / PIUTANG
+        </span>
+      );
+    }
+    if (tx.status === 'DP') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-cyan-100 text-cyan-800 border border-cyan-200">
+          DP (BELUM LUNAS)
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
         <CheckCircle className="w-3 h-3 text-emerald-600" />
@@ -734,7 +748,7 @@ export const ThermalReceiptScreen: React.FC<ThermalReceiptScreenProps> = ({
                 <div className="w-full max-w-[680px] mb-4 p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 no-print">
                   <p className="font-bold">NOTA INI MEMILIKI RETUR</p>
                   <p className="text-[11px]">
-                    Total refund tunai {formatRupiah(activeTx?.returned_amount ?? 0)} • jurnal retur (4-9100) sudah dibukukan.
+                    Total refund tunai {formatRupiah(activeTx?.returned_amount ?? 0)} • jurnal retur (4-902) sudah dibukukan.
                   </p>
                 </div>
               )}

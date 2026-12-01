@@ -4,16 +4,22 @@ import type { ApiAccount, ApiJournalPage, ApiLedger, ApiTrialBalance } from './a
 import type {
   AccountingPeriodsInfo,
   CashFlowReport,
+  CustomerItem,
   FinancialStatements,
   ManualJournalPayload,
   OpeningBalanceInput,
   OpeningBalanceSummary,
+  OpeningDraftItem,
+  OpeningDraftSummary,
+  OpeningInventoryDocument,
   OpeningInventoryInput,
+  OpeningPayableBatchInput,
   OpeningPayableInput,
   OpeningReceivable,
   OpeningReceivableInput,
   OpeningReceivablePayment,
   OpeningReceivablePaymentInput,
+  OpeningWorkspaceData,
   PeriodClosingRecord,
 } from '../../shared/types';
 import type { ApiPurchase, InventoryValuation } from './inventoryMappers';
@@ -34,7 +40,7 @@ export type JournalQuery = {
   page?: number;
   per_page?: number;
 };
-export type CashBalances = Record<'1-1000' | '1-1001', number>;
+export type CashBalances = Record<'1-101' | '1-102', number>;
 
 const data = <T>(request: Promise<Envelope<T>>): Promise<T> => request.then((r) => r.data);
 
@@ -76,6 +82,10 @@ export const accountingApi = {
   openingBalanceSummary: () => data(apiClient.get<Envelope<OpeningBalanceSummary>>('/accounting/opening-balance/summary')),
   postOpeningBalance: (input: OpeningBalanceInput) =>
     data(apiClient.post<Envelope<ApiJournal>>('/accounting/opening-balance', input)),
+  voidOpeningAccount: (entryNumber: string, reason: string) =>
+    data(apiClient.post<Envelope<ApiJournal>>(`/accounting/opening-balance/accounts/${encodeURIComponent(entryNumber)}/void`, { reason })),
+  listOpeningInventory: () =>
+    data(apiClient.get<Envelope<OpeningInventoryDocument[]>>('/accounting/opening-balance/inventory')),
   postOpeningInventory: (input: OpeningInventoryInput) =>
     data(
       apiClient.post<
@@ -88,9 +98,18 @@ export const accountingApi = {
         }>
       >('/accounting/opening-balance/inventory', input)
     ),
+  voidOpeningInventory: (reference: string, reason: string) =>
+    data(
+      apiClient.post<Envelope<{ reference: string; journal: ApiJournal; valuation: InventoryValuation }>>(
+        `/accounting/opening-balance/inventory/${encodeURIComponent(reference)}/void`,
+        { reason }
+      )
+    ),
   listOpeningReceivables: () => data(apiClient.get<Envelope<OpeningReceivable[]>>('/accounting/opening-balance/receivables')),
   createOpeningReceivable: (input: OpeningReceivableInput) =>
     data(apiClient.post<Envelope<{ receivable: OpeningReceivable; journal: ApiJournal }>>('/accounting/opening-balance/receivables', input)),
+  voidOpeningReceivable: (id: number, reason: string) =>
+    data(apiClient.post<Envelope<{ receivable: OpeningReceivable; journal: ApiJournal }>>(`/accounting/opening-balance/receivables/${id}/void`, { reason })),
   payOpeningReceivable: (id: number, input: OpeningReceivablePaymentInput) =>
     data(
       apiClient.post<Envelope<{ receivable: OpeningReceivable; payment: OpeningReceivablePayment; journal: ApiJournal }>>(
@@ -101,4 +120,62 @@ export const accountingApi = {
   listOpeningPayables: () => data(apiClient.get<Envelope<ApiPurchase[]>>('/accounting/opening-balance/payables')),
   createOpeningPayable: (input: OpeningPayableInput) =>
     data(apiClient.post<Envelope<{ purchase: ApiPurchase; journal: ApiJournal }>>('/accounting/opening-balance/payables', input)),
+  createOpeningPayablesBatch: (input: OpeningPayableBatchInput) =>
+    data(apiClient.post<Envelope<{ purchases: ApiPurchase[]; journals: ApiJournal[] }>>('/accounting/opening-balance/payables', input)),
+  voidOpeningPayable: (id: number, reason: string) =>
+    data(apiClient.post<Envelope<{ purchase: ApiPurchase; journal: ApiJournal }>>(`/accounting/opening-balance/payables/${id}/void`, { reason })),
+  listCustomers: (search?: string) =>
+    data(apiClient.get<Envelope<CustomerItem[]>>('/customers', search ? { search } : undefined)),
+  createCustomer: (payload: { customer_name: string; phone?: string; address?: string; notes?: string }) =>
+    data(apiClient.post<Envelope<CustomerItem>>('/customers', payload)),
+  getOpeningDrafts: () =>
+    data(apiClient.get<Envelope<OpeningDraftSummary>>('/accounting/opening-balance/drafts')),
+  addOpeningDraft: (payload: Record<string, unknown>) =>
+    data(apiClient.post<Envelope<OpeningDraftItem>>('/accounting/opening-balance/drafts', payload)),
+  deleteOpeningDraft: (id: number) =>
+    data(apiClient.delete<Envelope<unknown>>(`/accounting/opening-balance/drafts/${id}`)),
+  syncOpeningToCoa: (payload: { date: string; notes?: string }) =>
+    data(
+      apiClient.post<
+        Envelope<{
+          reference: string;
+          journal: ApiJournal;
+          created_batches: unknown[];
+          created_receivables: OpeningReceivable[];
+          created_payables: ApiPurchase[];
+          valuation: InventoryValuation;
+        }>
+      >('/accounting/opening-balance/sync', payload)
+    ),
+  getOpeningWorkspace: () =>
+    data(apiClient.get<Envelope<OpeningWorkspaceData>>('/accounting/opening-balance/workspace')),
+  saveWorkspaceInventory: (items: { product_id: number; entry_date: string; quantity: number; unit_cost: number }[]) =>
+    data(apiClient.post<Envelope<unknown[]>>('/accounting/opening-balance/workspace/inventory', { items })),
+  deleteWorkspaceInventory: (id: number) =>
+    data(apiClient.delete<Envelope<unknown>>(`/accounting/opening-balance/workspace/inventory/${id}`)),
+  saveWorkspaceReceivables: (
+    date: string,
+    items: { customer_id?: number; customer_name?: string; invoice_number?: string; due_date?: string; amount: number }[]
+  ) =>
+    data(apiClient.post<Envelope<unknown[]>>('/accounting/opening-balance/workspace/receivables', { date, items })),
+  deleteWorkspaceReceivable: (id: number) =>
+    data(apiClient.delete<Envelope<unknown>>(`/accounting/opening-balance/workspace/receivables/${id}`)),
+  saveWorkspacePayables: (
+    date: string,
+    items: { supplier_id?: number; supplier_name?: string; invoice_number?: string; due_date?: string; amount: number }[]
+  ) =>
+    data(apiClient.post<Envelope<unknown[]>>('/accounting/opening-balance/workspace/payables', { date, items })),
+  deleteWorkspacePayable: (id: number) =>
+    data(apiClient.delete<Envelope<unknown>>(`/accounting/opening-balance/workspace/payables/${id}`)),
+  syncWorkspaceToCoa: (date: string) =>
+    data(
+      apiClient.post<
+        Envelope<{
+          action: 'created' | 'updated' | 'deleted';
+          message: string;
+          journal: ApiJournal | null;
+          totals: { inventory: number; receivables: number; payables: number; capital: number };
+        }>
+      >('/accounting/opening-balance/workspace/sync-coa', { date })
+    ),
 };

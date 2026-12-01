@@ -31,6 +31,10 @@ export interface ApiTrialBalance {
     opening_credit?: number | string;
     mutation_debit?: number | string;
     mutation_credit?: number | string;
+    unadjusted_debit?: number | string;
+    unadjusted_credit?: number | string;
+    adjustment_debit?: number | string;
+    adjustment_credit?: number | string;
     debit: number | string;
     credit: number | string;
   }[];
@@ -38,6 +42,11 @@ export interface ApiTrialBalance {
   total_opening_credit?: number;
   total_mutation_debit?: number;
   total_mutation_credit?: number;
+  total_unadjusted_debit?: number;
+  total_unadjusted_credit?: number;
+  total_adjustment_debit?: number;
+  total_adjustment_credit?: number;
+  has_adjustments?: boolean;
   total_debit: number;
   total_credit: number;
   difference: number;
@@ -138,6 +147,10 @@ export const mapTrialBalance = (tb: ApiTrialBalance): TrialBalanceResult => ({
     opening_credit: num(r.opening_credit),
     mutation_debit: num(r.mutation_debit),
     mutation_credit: num(r.mutation_credit),
+    unadjusted_debit: num(r.unadjusted_debit),
+    unadjusted_credit: num(r.unadjusted_credit),
+    adjustment_debit: num(r.adjustment_debit),
+    adjustment_credit: num(r.adjustment_credit),
     debit_balance: num(r.debit),
     credit_balance: num(r.credit),
   })),
@@ -145,6 +158,11 @@ export const mapTrialBalance = (tb: ApiTrialBalance): TrialBalanceResult => ({
   total_opening_credit: num(tb.total_opening_credit),
   total_mutation_debit: num(tb.total_mutation_debit),
   total_mutation_credit: num(tb.total_mutation_credit),
+  total_unadjusted_debit: num(tb.total_unadjusted_debit),
+  total_unadjusted_credit: num(tb.total_unadjusted_credit),
+  total_adjustment_debit: num(tb.total_adjustment_debit),
+  total_adjustment_credit: num(tb.total_adjustment_credit),
+  has_adjustments: Boolean(tb.has_adjustments),
   total_debit: num(tb.total_debit),
   total_credit: num(tb.total_credit),
   is_balanced: tb.is_balanced,

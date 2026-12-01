@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { CheckCircle2, Loader2, Search, Wallet } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Search, Wallet } from 'lucide-react';
 import { cashApi } from '../../../services/api';
 import type { ApiCashSession, ApiJournal, CashMovementType } from '../../../services/api';
 import { localDate } from '../../../services/accountingPeriod';
@@ -15,7 +15,10 @@ interface CashBankTabProps {
   canApprove: boolean;
   /** Izin `cash_movement`. */
   canMove: boolean;
+  cashInDrawer?: number;
+  cashDrawerLimit?: number;
   onLedgerChanged: (journals: ApiJournal[]) => void;
+  onShiftApproved?: () => void;
 }
 
 const STATUS_LABEL: Record<ApiCashSession['status'], string> = {
@@ -25,9 +28,9 @@ const STATUS_LABEL: Record<ApiCashSession['status'], string> = {
 };
 
 const MOVEMENTS: { id: CashMovementType; label: string; journal: string }[] = [
-  { id: 'DEPOSIT', label: 'Setor kas laci ke bank', journal: 'Dr 1-1001 Bank / Cr 1-1000 Kas laci' },
-  { id: 'DRAWING', label: 'Prive (pengambilan pemilik)', journal: 'Dr 3-3000 Prive / Cr kas laci atau bank' },
-  { id: 'CAPITAL', label: 'Setoran modal pemilik', journal: 'Dr kas laci atau bank / Cr 3-1000 Modal' },
+  { id: 'DEPOSIT', label: 'Setor kas laci ke bank', journal: 'Dr 1-102 Bank / Cr 1-101 Kas laci' },
+  { id: 'DRAWING', label: 'Prive (pengambilan pemilik)', journal: 'Dr 3-103 Prive / Cr kas laci atau bank' },
+  { id: 'CAPITAL', label: 'Setoran modal pemilik', journal: 'Dr kas laci atau bank / Cr 3-101 Modal' },
 ];
 
 const MOVEMENT_LABEL: Record<string, string> = {
@@ -39,15 +42,23 @@ const MOVEMENT_LABEL: Record<string, string> = {
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Terjadi kesalahan pada server.');
 const timeText = (iso: string | null) => (iso ? new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 
-/** Persetujuan shift kasir (selisih kas dijurnal ke 6-1010) dan mutasi kas pemilik: setor bank, prive, setoran modal. */
-export const CashBankTab: React.FC<CashBankTabProps> = ({ refreshKey, canApprove, canMove, onLedgerChanged }) => {
+/** Persetujuan shift kasir (selisih kas dijurnal ke 6-110) dan mutasi kas pemilik: setor bank, prive, setoran modal. */
+export const CashBankTab: React.FC<CashBankTabProps> = ({
+  refreshKey,
+  canApprove,
+  canMove,
+  cashInDrawer = 0,
+  cashDrawerLimit = 5000000,
+  onLedgerChanged,
+  onShiftApproved,
+}) => {
   const toast = useToast();
   const dialog = useDialog();
   const sessions = useServerData(() => (canApprove ? cashApi.sessions() : Promise.resolve([] as ApiCashSession[])), [refreshKey, canApprove]);
   const movements = useServerData(() => (canMove ? cashApi.movements() : Promise.resolve([] as ApiJournal[])), [refreshKey, canMove]);
   const [approvingId, setApprovingId] = useState<number | null>(null);
   const [type, setType] = useState<CashMovementType>('DEPOSIT');
-  const [account, setAccount] = useState<'1-1000' | '1-1001'>('1-1000');
+  const [account, setAccount] = useState<'1-101' | '1-102'>('1-101');
   const [amount, setAmount] = useState(0);
   const [date, setDate] = useState(localDate());
   const [description, setDescription] = useState('');
@@ -98,9 +109,12 @@ export const CashBankTab: React.FC<CashBankTabProps> = ({ refreshKey, canApprove
     const adjustment = session.adjustment ?? 0;
     const parts = `selisih kas awal ${formatRupiah(session.opening_difference)} + selisih hitung ${formatRupiah(session.variance ?? 0)}`;
     const ok = await dialog.confirm({
-      title: `Setujui Shift #${session.id}?`,
-      message: `Selisih ${formatRupiah(adjustment)} (${parts}) akan dijurnal ke 6-1010 Selisih Kas Kasir.`,
-      confirmLabel: 'Setujui Shift',
+      title: `Setujui (ACC) Shift #${session.id}?`,
+      message:
+        Math.abs(adjustment) >= 0.005
+          ? `Selisih ${formatRupiah(adjustment)} (${parts}) akan dijurnal ke 6-110 Beban Selisih Kas agar saldo 1-101 cocok dengan kas fisik.`
+          : 'Kas fisik cocok 100% dengan saldo buku (selisih Rp 0). Shift akan resmi berstatus Disetujui tanpa jurnal selisih.',
+      confirmLabel: 'Setujui (ACC) Shift',
       cancelLabel: 'Batal',
       tone: 'primary',
     });
@@ -109,10 +123,11 @@ export const CashBankTab: React.FC<CashBankTabProps> = ({ refreshKey, canApprove
     try {
       const res = await cashApi.approve(session.id);
       onLedgerChanged(res.journals);
+      onShiftApproved?.();
       sessions.reload();
       toast.success(
-        'Shift Disetujui',
-        res.journals.length > 0 ? `Selisih kas dibukukan (${res.journals[0].entry_number}).` : 'Kas fisik sama dengan saldo buku; tidak ada jurnal.'
+        'Shift Disetujui (ACC Owner)',
+        res.journals.length > 0 ? `Selisih kas dibukukan (${res.journals[0].entry_number}).` : 'Kas fisik sama dengan saldo buku; shift resmi disetujui.'
       );
     } catch (err) {
       toast.error('Persetujuan Ditolak', errorText(err));
@@ -157,8 +172,29 @@ export const CashBankTab: React.FC<CashBankTabProps> = ({ refreshKey, canApprove
             <span>Shift Kasir & Persetujuan Selisih Kas</span>
           </h2>
           <p className="text-[11px] text-slate-500">
-            Selisih (kas dihitung − saldo buku) dijurnal ke 6-1010 saat disetujui, sehingga saldo 1-1000 sama dengan uang fisik di laci.
+            Selisih (kas dihitung − saldo buku) dijurnal ke 6-110 Beban Selisih Kas saat disetujui, sehingga saldo 1-101 Kas Laci sama dengan uang fisik di laci.
           </p>
+          {sessions.data && sessions.data.some((s) => s.status === 'PENDING_APPROVAL') && (
+            <div role="status" className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-extrabold block">
+                  {sessions.data.filter((s) => s.status === 'PENDING_APPROVAL').length} Tutup Shift Kasir Menunggu Persetujuan (ACC) Owner
+                </span>
+                <span className="text-[11px] text-amber-800">
+                  Periksa kesesuaian kas fisik laci dengan kas buku pada tabel di bawah, lalu klik tombol <strong>Setujui</strong> untuk ACC.
+                </span>
+              </div>
+              {shiftStatusFilter !== 'PENDING_APPROVAL' && (
+                <button
+                  type="button"
+                  onClick={() => setShiftStatusFilter('PENDING_APPROVAL')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  Tampilkan Menunggu ACC
+                </button>
+              )}
+            </div>
+          )}
           <ServerStatus loading={sessions.loading && !sessions.data} error={sessions.error} onRetry={sessions.reload} />
           {sessions.data && sessions.data.length === 0 && <p className="text-xs text-slate-500">Belum ada shift kasir.</p>}
           {sessions.data && sessions.data.length > 0 && (
@@ -280,10 +316,49 @@ export const CashBankTab: React.FC<CashBankTabProps> = ({ refreshKey, canApprove
 
       {canMove && (
         <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
-          <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
-            <Wallet className="w-4 h-4 text-blue-600" />
-            <span>Mutasi Kas Pemilik</span>
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-blue-600" />
+              <span>Mutasi Kas Pemilik</span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                Saldo Kas Laci (1-101): <strong className="font-mono tabular-nums text-slate-900">{formatRupiah(cashInDrawer)}</strong>
+              </span>
+              {cashDrawerLimit > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-600">
+                  Batas Aman: <strong className="font-mono tabular-nums">{formatRupiah(cashDrawerLimit)}</strong>
+                </span>
+              )}
+            </div>
+          </div>
+          {cashDrawerLimit > 0 && cashInDrawer > cashDrawerLimit && (
+            <div role="status" className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-extrabold block">
+                    Kas Laci melebihi batas aman sebesar {formatRupiah(cashInDrawer - cashDrawerLimit)}
+                  </span>
+                  <span className="text-[11px] text-amber-800">
+                    Disarankan segera menyetor kelebihan uang tunai ke Bank BCA (1-102) agar kas laci tetap aman.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const excess = Math.floor(cashInDrawer - cashDrawerLimit);
+                  setType('DEPOSIT');
+                  setAmount(excess);
+                  setDescription('Setor kelebihan kas laci ke Bank BCA');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+              >
+                Isi Setor Kelebihan ({formatRupiah(Math.floor(cashInDrawer - cashDrawerLimit))})
+              </button>
+            </div>
+          )}
           <form onSubmit={submitMovement} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <label className="block">
               <span className="block font-bold text-slate-700 mb-1">Jenis mutasi</span>
@@ -297,9 +372,9 @@ export const CashBankTab: React.FC<CashBankTabProps> = ({ refreshKey, canApprove
             {type !== 'DEPOSIT' && (
               <label className="block">
                 <span className="block font-bold text-slate-700 mb-1">{type === 'DRAWING' ? 'Diambil dari' : 'Disetor ke'}</span>
-                <select value={account} onChange={(e) => setAccount(e.target.value as '1-1000' | '1-1001')} className={field}>
-                  <option value="1-1000">1-1000 Kas Laci Kasir</option>
-                  <option value="1-1001">1-1001 Bank BCA Cabang 3</option>
+                <select value={account} onChange={(e) => setAccount(e.target.value as '1-101' | '1-102')} className={field}>
+                  <option value="1-101">1-101 Kas Laci</option>
+                  <option value="1-102">1-102 Bank BCA</option>
                 </select>
               </label>
             )}

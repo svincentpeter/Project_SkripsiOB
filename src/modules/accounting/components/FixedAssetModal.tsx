@@ -12,10 +12,10 @@ export const FIXED_ASSET_CATEGORIES: Record<FixedAssetCategory, string> = {
 };
 
 const FUNDING_LABEL: Record<FixedAssetFunding, string> = {
-  TUNAI: 'Dibeli tunai dari kas laci (Cr 1-1000)',
-  TRANSFER: 'Dibeli via transfer Bank BCA (Cr 1-1001)',
-  OPENING: 'Sudah tercatat di Saldo Awal 1-3000/1-3999 (tanpa jurnal baru)',
-  MODAL: 'Setoran aset pemilik / terlewat dari Saldo Awal (Cr 3-1000 Modal)',
+  TUNAI: 'Dibeli tunai dari kas laci (Cr 1-101)',
+  TRANSFER: 'Dibeli via transfer Bank BCA (Cr 1-102)',
+  OPENING: 'Sudah tercatat di Saldo Awal 1-201/1-202 (tanpa jurnal baru)',
+  MODAL: 'Setoran aset pemilik / terlewat dari Saldo Awal (Cr 3-101 Modal)',
 };
 
 interface FixedAssetModalProps {
@@ -160,8 +160,8 @@ export const FixedAssetModal: React.FC<FixedAssetModalProps> = ({ isOpen, onClos
             {form.funding === 'OPENING'
               ? ' atas sisa nilai buku dikurangi residu. Tidak ada jurnal perolehan: nilainya sudah masuk Saldo Awal.'
               : form.funding === 'MODAL'
-                ? ' atas sisa nilai buku dikurangi residu. Jurnal: Dr 1-3000 harga perolehan / Cr 1-3999 akumulasi sebelumnya / Cr 3-1000 Modal sebesar nilai bukunya (tanpa uang keluar).'
-                : `. Jurnal perolehan: Dr 1-3000 / Cr ${form.funding === 'TUNAI' ? '1-1000 Kas Laci' : '1-1001 Bank BCA'}.`}
+                ? ' atas sisa nilai buku dikurangi residu. Jurnal: Dr 1-201 harga perolehan / Cr 1-202 akumulasi sebelumnya / Cr 3-101 Modal sebesar nilai bukunya (tanpa uang keluar).'
+                : `. Jurnal perolehan: Dr 1-201 / Cr ${form.funding === 'TUNAI' ? '1-101 Kas Laci' : '1-102 Bank BCA'}.`}
           </p>
 
           {formError && <p role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold">{formError}</p>}

@@ -35,16 +35,19 @@ describe('deny by default', () => {
     expect(DEFAULT_ROLE_PERMISSIONS.KASIR.cash_movement).toBe(false);
     for (const role of ['KASIR', 'GUDANG'] as const) {
       const keys = Object.keys(DEFAULT_ROLE_PERMISSIONS[role]);
-      expect(keys).toHaveLength(21);
+      expect(keys).toHaveLength(22);
       expect(keys).toContain('sales_return');
       expect(keys).toContain('purchase_return');
+      expect(keys).toContain('accounts_receivable');
       expect(keys).not.toContain('booking_dp');
       expect(keys).not.toContain('bon_receivable');
       expect(DEFAULT_ROLE_PERMISSIONS[role].fixed_assets).toBe(false);
       expect(DEFAULT_ROLE_PERMISSIONS[role].bank_reconciliation).toBe(false);
     }
     expect(DEFAULT_ROLE_PERMISSIONS.KASIR.sales_return).toBe(true);
+    expect(DEFAULT_ROLE_PERMISSIONS.KASIR.accounts_receivable).toBe(true);
     expect(DEFAULT_ROLE_PERMISSIONS.GUDANG.purchase_return).toBe(true);
+    expect(DEFAULT_ROLE_PERMISSIONS.GUDANG.accounts_receivable).toBe(false);
   });
 
   it('daily reports screen: kasir sees own recap by default, gudang does not', () => {
@@ -77,14 +80,25 @@ describe('authNavigationService', () => {
       expect(isScreenPermittedForRole('ledger', 'OWNER', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
       expect(isScreenPermittedForRole('settings', 'OWNER', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
       expect(isScreenPermittedForRole('receipt', 'OWNER', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
+      expect(isScreenPermittedForRole('owner_approvals', 'OWNER', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
     });
 
-    it('KASIR should only have access to POS and Receipt, but NOT dashboard or accounting', () => {
+    it('owner_approvals screen is strictly exclusive to OWNER', () => {
+      expect(isScreenPermittedForRole('owner_approvals', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
+      expect(isScreenPermittedForRole('owner_approvals', 'GUDANG', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
+      const elevatedKasir = {
+        ...DEFAULT_ROLE_PERMISSIONS,
+        KASIR: { ...DEFAULT_ROLE_PERMISSIONS.KASIR, cash_session_approve: true, dashboard: true },
+      };
+      expect(isScreenPermittedForRole('owner_approvals', 'KASIR', elevatedKasir)).toBe(false);
+    });
+
+    it('KASIR should have access to POS, Receipt, and Pembantu Piutang (ledger), but NOT dashboard/expenses/financials/settings', () => {
       expect(isScreenPermittedForRole('pos', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
       expect(isScreenPermittedForRole('receipt', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
+      expect(isScreenPermittedForRole('ledger', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
       expect(isScreenPermittedForRole('dashboard', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
       expect(isScreenPermittedForRole('expenses', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
-      expect(isScreenPermittedForRole('ledger', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
       expect(isScreenPermittedForRole('financials', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
       expect(isScreenPermittedForRole('settings', 'KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
     });
@@ -124,8 +138,12 @@ describe('authNavigationService', () => {
       expect(canUserAccessBackoffice('OWNER', DEFAULT_ROLE_PERMISSIONS)).toBe(true);
     });
 
-    it('returns false for KASIR who only has POS access', () => {
-      expect(canUserAccessBackoffice('KASIR', DEFAULT_ROLE_PERMISSIONS)).toBe(false);
+    it('returns false for KASIR who only has POS access (without accounts_receivable)', () => {
+      const posOnly = {
+        ...DEFAULT_ROLE_PERMISSIONS,
+        KASIR: { ...DEFAULT_ROLE_PERMISSIONS.KASIR, accounts_receivable: false },
+      };
+      expect(canUserAccessBackoffice('KASIR', posOnly)).toBe(false);
     });
   });
 });

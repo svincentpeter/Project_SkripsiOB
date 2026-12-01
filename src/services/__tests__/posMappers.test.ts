@@ -131,7 +131,7 @@ describe('mapSaleToTransaction', () => {
       quantity: 2, unit_price: 1000000, discount_per_item: 25000, sub_total: 1950000, unit_cost_hpp: 550000, total_cost_hpp: 1100000,
       product: { id: 42, product_name: 'Ban A', brand: 'Bridgestone' },
     }],
-    payments: [{ method: 'TUNAI', account_code: '1-1000', amount: 1850000, tendered_amount: 2000000, change_amount: 150000, fee_percentage: 0, fee_amount: 0, net_received: 1850000 }],
+    payments: [{ method: 'TUNAI', account_code: '1-101', amount: 1850000, tendered_amount: 2000000, change_amount: 150000, fee_percentage: 0, fee_amount: 0, net_received: 1850000 }],
     journals: [],
   };
 
@@ -163,7 +163,7 @@ describe('mapSaleToTransaction', () => {
       payment_method: 'SPLIT',
       payments: [
         sale.payments[0],
-        { method: 'QRIS', account_code: '1-1001', amount: 600000, tendered_amount: 600000, change_amount: 0, fee_percentage: 0.3, fee_amount: 1800, net_received: 598200, provider_name: 'BCA' },
+        { method: 'QRIS', account_code: '1-102', amount: 600000, tendered_amount: 600000, change_amount: 0, fee_percentage: 0.3, fee_amount: 1800, net_received: 598200, provider_name: 'BCA' },
       ],
     });
     expect(removedKeys(mapSaleToTransaction(sale), REMOVED_SALE_KEYS)).toEqual([]);

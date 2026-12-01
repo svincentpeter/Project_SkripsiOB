@@ -15,12 +15,12 @@ interface AdjustingEntryModalProps {
 
 const COUNTER: Record<AdjustingKind, { code: string; label: string; help: string }> = {
   ACCRUAL: {
-    code: '2-1100',
+    code: '2-102',
     label: 'Beban Yang Masih Harus Dibayar',
     help: 'Beban bulan ini yang tagihannya belum dibayar (mis. listrik, gaji lembur).',
   },
   PREPAID: {
-    code: '1-1100',
+    code: '1-105',
     label: 'Beban Dibayar di Muka',
     help: 'Bagian pembayaran di muka yang sudah terpakai bulan ini (mis. sewa toko tahunan).',
   },
@@ -56,9 +56,9 @@ export const AdjustingEntryModal: React.FC<AdjustingEntryModalProps> = ({ isOpen
 
   if (!isOpen) return null;
 
-  // Penyusutan (6-1011) hanya dari register aset tetap; server menolak akun lain selain beban 6-xxxx aktif.
+  // Penyusutan (6-111) hanya dari register aset tetap; server menolak akun lain selain beban 6-xxxx aktif.
   const expenseAccounts = accounts.filter((a) =>
-    a.account_type === 'EXPENSE' && a.account_code.startsWith('6-') && a.account_code !== '6-1011' && a.is_active !== false);
+    a.account_type === 'EXPENSE' && a.account_code.startsWith('6-') && a.account_code !== '6-111' && a.is_active !== false);
   const counter = COUNTER[kind];
   const reverse = kind === 'ACCRUAL' && autoReverse;
   const selected = expenseAccounts.find((a) => a.account_code === accountCode);

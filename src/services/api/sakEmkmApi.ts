@@ -27,7 +27,7 @@ export const sakEmkmApi = {
   fixedAssets: () => data(apiClient.get<Envelope<FixedAssetRegister>>('/accounting/fixed-assets')),
   createFixedAsset: (input: FixedAssetInput) =>
     data(apiClient.post<Envelope<{ asset: FixedAsset } & Journals>>('/accounting/fixed-assets', input)),
-  /** correctLedger: aset saldo awal juga dikeluarkan dari buku besar (Dr 3-1000, Dr 1-3999 / Cr 1-3000). */
+  /** correctLedger: aset saldo awal juga dikeluarkan dari buku besar (Dr 3-101, Dr 1-202 / Cr 1-201). */
   voidFixedAsset: (id: number, reason: string, correctLedger = false) =>
     data(apiClient.post<Envelope<{ asset: FixedAsset } & Journals>>(`/accounting/fixed-assets/${id}/void`, { reason, correct_ledger: correctLedger })),
   depreciationPreview: (period: string) =>

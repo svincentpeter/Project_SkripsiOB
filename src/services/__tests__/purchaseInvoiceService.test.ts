@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   costFromInvoice,
   costDelta,
+  formatPpnPercent,
+  invoiceCartSummary,
   invoicePriceFromCost,
   invoiceSummary,
   lastBatchCost,
+  normalizePpnPercent,
   parseInvoicePrice,
   roundInvoicePrice,
 } from '../purchaseInvoiceService';
@@ -118,5 +121,37 @@ describe('parseInvoicePrice / roundInvoicePrice', () => {
   it('membulatkan harga faktur ke 2 desimal', () => {
     expect(roundInvoicePrice(677873.756)).toBe(677873.76);
     expect(parseInvoicePrice('1.000,999')).toBe(1001);
+  });
+});
+
+describe('custom PPN percent', () => {
+  it('mendukung tarif PPN fleksibel (0%, 11%, 12%, desimal) dengan format persen', () => {
+    expect(formatPpnPercent(11)).toBe('11%');
+    expect(formatPpnPercent(12)).toBe('12%');
+    expect(formatPpnPercent(10.5)).toBe('10,5%');
+    expect(formatPpnPercent(0)).toBe('0%');
+    expect(normalizePpnPercent(-5)).toBe(0);
+    expect(normalizePpnPercent(150)).toBe(100);
+
+    expect(costFromInvoice(1000000, 'exclude', 12)).toBe(1120000);
+    expect(costFromInvoice(1000000, 'exclude', 0)).toBe(1000000);
+    expect(invoiceSummary(2, 1000000, 'exclude', 12)).toEqual({
+      mode: 'exclude',
+      dpp: 2000000,
+      ppn: 240000,
+      total: 2240000,
+    });
+    expect(invoiceSummary(2, 1120000, 'include', 12)).toEqual({
+      mode: 'include',
+      dpp: 2000000,
+      ppn: 240000,
+      total: 2240000,
+    });
+    expect(invoiceCartSummary([{ quantity: 2, invoicePrice: 1000000 }], 'exclude', 0)).toEqual({
+      mode: 'exclude',
+      dpp: 2000000,
+      ppn: 0,
+      total: 2000000,
+    });
   });
 });

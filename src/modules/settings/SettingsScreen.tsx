@@ -505,6 +505,42 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   />
                   <span className="text-[10px] text-slate-400 mt-1 block">Tahun kalender pelaporan SAK EMKM</span>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Batas Aman Kas Laci (Cash Limit)
+                  </label>
+                  <MoneyInput
+                    prefix="Rp"
+                    value={formData.cash_drawer_limit ?? 5000000}
+                    onChange={(v) => handleChange('cash_drawer_limit', v)}
+                    placeholder="5.000.000"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pr-4 py-2.5 text-slate-900 text-xs font-mono font-bold text-right shadow-2xs"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-1 block">Pengingat setor ke bank di Kas &amp; Bank (0 = nonaktif)</span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Default PPN Restok Supplier (%)
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={formData.default_purchase_ppn_percent ?? 11}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        handleChange('default_purchase_ppn_percent', Number.isFinite(val) ? Math.min(100, Math.max(0, val)) : 11);
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-4 pr-9 py-2.5 text-slate-900 text-xs font-mono font-bold text-right tabular-nums shadow-2xs"
+                    />
+                    <span className="absolute right-3.5 text-xs font-extrabold text-slate-400 pointer-events-none select-none">%</span>
+                  </div>
+                  <span className="text-[10px] text-slate-400 mt-1 block">Tarif default PPN faktur supplier (bisa diubah manual saat restok)</span>
+                </div>
               </div>
             </div>
 
@@ -522,65 +558,65 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Kas Laci Kasir (Cash)</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Kas Laci (1-101)</span>
                   <input
                     type="text"
-                    value={formData.coa_cash_account || '1-1000'}
+                    value={formData.coa_cash_account || '1-101'}
                     onChange={(e) => handleChange('coa_cash_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 block">Akun kas fisik toko OB3</span>
+                  <span className="text-[10px] text-slate-400 block">Akun kas fisik laci toko</span>
                 </div>
 
                 <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Bank Rekening Operasional</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Bank BCA (1-102)</span>
                   <input
                     type="text"
-                    value={formData.coa_bank_account || '1-1001'}
+                    value={formData.coa_bank_account || '1-102'}
                     onChange={(e) => handleChange('coa_bank_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 block">Akun Bank BCA Operasional</span>
+                  <span className="text-[10px] text-slate-400 block">Akun rekening Bank BCA operasional</span>
                 </div>
 
                 <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Persediaan Ban Baru (FIFO)</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Persediaan Barang Dagang (FIFO)</span>
                   <input
                     type="text"
-                    value={formData.coa_inventory_account || '1-2000'}
+                    value={formData.coa_inventory_account || '1-104'}
                     onChange={(e) => handleChange('coa_inventory_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 block">Akun nilai persediaan ban toko</span>
+                  <span className="text-[10px] text-slate-400 block">Akun nilai persediaan barang dagang</span>
                 </div>
 
                 <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Hutang Usaha Distributor</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Utang Usaha (2-101)</span>
                   <input
                     type="text"
-                    value={formData.coa_payable_account || '2-1000'}
+                    value={formData.coa_payable_account || '2-101'}
                     onChange={(e) => handleChange('coa_payable_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 block">Akun tagihan tempo distributor</span>
+                  <span className="text-[10px] text-slate-400 block">Akun utang usaha ke pemasok/distributor</span>
                 </div>
 
                 <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Modal Usaha Pemilik</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Modal Pemilik (3-101)</span>
                   <input
                     type="text"
-                    value={formData.coa_equity_account || '3-1000'}
+                    value={formData.coa_equity_account || '3-101'}
                     onChange={(e) => handleChange('coa_equity_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 block">Akun modal disetor pemilik</span>
+                  <span className="text-[10px] text-slate-400 block">Akun modal pemilik usaha</span>
                 </div>
 
                 <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Pendapatan Penjualan Ban</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Pendapatan Penjualan (4-101)</span>
                   <input
                     type="text"
-                    value={formData.coa_sales_account || '4-1000'}
+                    value={formData.coa_sales_account || '4-101'}
                     onChange={(e) => handleChange('coa_sales_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />
@@ -591,7 +627,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Beban Pokok Penjualan (HPP)</span>
                   <input
                     type="text"
-                    value={formData.coa_cogs_account || '5-1000'}
+                    value={formData.coa_cogs_account || '5-101'}
                     onChange={(e) => handleChange('coa_cogs_account', e.target.value)}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-slate-900"
                   />

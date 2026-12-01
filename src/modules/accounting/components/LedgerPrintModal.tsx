@@ -3,6 +3,7 @@ import { X, Printer, Download, BookMarked, Building2 } from 'lucide-react';
 import { LedgerAccountSummary, ChartOfAccount } from '../../../shared/types';
 import { formatDateIndo, formatRupiah } from '../../../shared/utils/formatters';
 import { localDate } from '../../../services/accountingPeriod';
+import { splitSaldoFourColumn } from './GeneralLedgerTab';
 
 interface LedgerPrintModalProps {
   isOpen: boolean;
@@ -34,6 +35,10 @@ export const LedgerPrintModal: React.FC<LedgerPrintModalProps> = ({
     : endDate
     ? `Hingga ${formatDateIndo(endDate)}`
     : 'Semua Periode Transaksi';
+
+  const initSplit = splitSaldoFourColumn(ledgerData.initial_balance, accountMeta.normal_balance);
+  const endSplit = splitSaldoFourColumn(ledgerData.ending_balance, accountMeta.normal_balance);
+  const moneyOrDash = (val: number) => (val > 0.004 ? formatRupiah(val) : '-');
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 print:p-0 print:bg-white print:static">
@@ -113,27 +118,31 @@ export const LedgerPrintModal: React.FC<LedgerPrintModalProps> = ({
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300 font-bold text-slate-800 text-[11px]">
                   <th className="w-24 py-2 px-2.5 border-r border-slate-300">Tanggal</th>
-                  <th className="w-28 py-2 px-2.5 border-r border-slate-300">No. Jurnal</th>
-                  <th className="w-28 py-2 px-2.5 border-r border-slate-300">No. Bukti/Ref</th>
-                  <th className="py-2 px-2.5 border-r border-slate-300">Keterangan / Posisi Transaksi</th>
-                  <th className="w-28 py-2 px-2.5 text-right border-r border-slate-300">Debit (Rp)</th>
-                  <th className="w-28 py-2 px-2.5 text-right border-r border-slate-300">Kredit (Rp)</th>
-                  <th className="w-32 py-2 px-2.5 text-right bg-slate-200/60">Saldo Berjalan</th>
+                  <th className="py-2 px-2.5 border-r border-slate-300">Uraian</th>
+                  <th className="w-28 py-2 px-2.5 border-r border-slate-300">Ref</th>
+                  <th className="w-28 py-2 px-2.5 text-right border-r border-slate-300">Debit</th>
+                  <th className="w-28 py-2 px-2.5 text-right border-r border-slate-300">Kredit</th>
+                  <th className="w-28 py-2 px-2.5 text-right bg-slate-200/60 border-r border-slate-300">Saldo Debit</th>
+                  <th className="w-28 py-2 px-2.5 text-right bg-slate-200/60">Saldo Kredit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-mono text-[11px]">
                 {/* Saldo Awal Baris */}
                 <tr className="bg-slate-50/70 font-semibold text-slate-800">
-                  <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans">-</td>
-                  <td className="py-1.5 px-2.5 border-r border-slate-200 text-blue-700 font-bold">SALDO AWAL</td>
-                  <td className="py-1.5 px-2.5 border-r border-slate-200 text-slate-400 font-sans">-</td>
-                  <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans text-slate-600 italic">
-                    Saldo awal periode {periodLabel}
+                  <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans">{startDate ? formatDateIndo(startDate) : '-'}</td>
+                  <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans text-slate-700 font-bold">
+                    Saldo awal ({periodLabel})
+                  </td>
+                  <td className="py-1.5 px-2.5 border-r border-slate-200 text-blue-700 font-bold">
+                    {ledgerData.opening_entries?.[0]?.journal_number ?? 'SALDO-AWAL'}
                   </td>
                   <td className="py-1.5 px-2.5 text-right border-r border-slate-200 text-slate-400">-</td>
                   <td className="py-1.5 px-2.5 text-right border-r border-slate-200 text-slate-400">-</td>
+                  <td className="py-1.5 px-2.5 text-right font-black text-slate-900 bg-slate-100 border-r border-slate-200">
+                    {moneyOrDash(initSplit.saldoDebit)}
+                  </td>
                   <td className="py-1.5 px-2.5 text-right font-black text-slate-900 bg-slate-100">
-                    {formatRupiah(ledgerData.initial_balance)}
+                    {moneyOrDash(initSplit.saldoKredit)}
                   </td>
                 </tr>
 
@@ -145,31 +154,36 @@ export const LedgerPrintModal: React.FC<LedgerPrintModalProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  ledgerData.transactions.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-50">
-                      <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans">{formatDateIndo(tx.date)}</td>
-                      <td className="py-1.5 px-2.5 border-r border-slate-200 font-bold text-slate-900">{tx.journal_number}</td>
-                      <td className="py-1.5 px-2.5 border-r border-slate-200 text-slate-600 font-sans truncate">{tx.ref_doc || '-'}</td>
-                      <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans text-slate-800 truncate">
-                        {tx.description}
-                      </td>
-                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200 text-blue-700">
-                        {tx.debit > 0 ? formatRupiah(tx.debit) : '-'}
-                      </td>
-                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200 text-emerald-700">
-                        {tx.credit > 0 ? formatRupiah(tx.credit) : '-'}
-                      </td>
-                      <td className="py-1.5 px-2.5 text-right font-black text-slate-900 bg-slate-50">
-                        {formatRupiah(tx.running_balance)}
-                      </td>
-                    </tr>
-                  ))
+                  ledgerData.transactions.map((tx) => {
+                    const rowSplit = splitSaldoFourColumn(tx.running_balance, accountMeta.normal_balance);
+                    return (
+                      <tr key={tx.id} className="hover:bg-slate-50">
+                        <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans">{formatDateIndo(tx.date)}</td>
+                        <td className="py-1.5 px-2.5 border-r border-slate-200 font-sans text-slate-800 truncate">
+                          {tx.description}
+                        </td>
+                        <td className="py-1.5 px-2.5 border-r border-slate-200 text-slate-600 truncate">{tx.ref_doc || tx.journal_number}</td>
+                        <td className="py-1.5 px-2.5 text-right border-r border-slate-200 text-blue-700">
+                          {moneyOrDash(tx.debit)}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right border-r border-slate-200 text-emerald-700">
+                          {moneyOrDash(tx.credit)}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right font-black text-slate-900 bg-slate-50 border-r border-slate-200">
+                          {moneyOrDash(rowSplit.saldoDebit)}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right font-black text-slate-900 bg-slate-50">
+                          {moneyOrDash(rowSplit.saldoKredit)}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
               <tfoot className="border-t-2 border-slate-400 font-mono text-xs font-black bg-slate-100 text-slate-900">
                 <tr>
-                  <td colSpan={4} className="py-2 px-2.5 text-right font-sans font-bold border-r border-slate-300">
-                    TOTAL MUTASI & SALDO AKHIR:
+                  <td colSpan={3} className="py-2 px-2.5 text-right font-sans font-bold border-r border-slate-300">
+                    TOTAL MUTASI &amp; SALDO AKHIR:
                   </td>
                   <td className="py-2 px-2.5 text-right text-blue-900 border-r border-slate-300">
                     {formatRupiah(ledgerData.total_debit)}
@@ -177,8 +191,11 @@ export const LedgerPrintModal: React.FC<LedgerPrintModalProps> = ({
                   <td className="py-2 px-2.5 text-right text-emerald-900 border-r border-slate-300">
                     {formatRupiah(ledgerData.total_credit)}
                   </td>
+                  <td className="py-2 px-2.5 text-right text-slate-950 bg-slate-200 border-r border-slate-300">
+                    {moneyOrDash(endSplit.saldoDebit)}
+                  </td>
                   <td className="py-2 px-2.5 text-right text-slate-950 bg-slate-200">
-                    {formatRupiah(ledgerData.ending_balance)}
+                    {moneyOrDash(endSplit.saldoKredit)}
                   </td>
                 </tr>
               </tfoot>

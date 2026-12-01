@@ -15,7 +15,7 @@ const PRESETS = [
 ];
 
 /**
- * Input manual kasir hanya untuk jasa dadakan: dibukukan sebagai pendapatan jasa (4-1001) tanpa HPP.
+ * Input manual kasir hanya untuk jasa dadakan: dibukukan sebagai pendapatan jasa (4-102) tanpa HPP.
  * Barang non-katalog harus didaftarkan dan diterima lewat Penerimaan Barang agar HPP FIFO tercatat.
  */
 export const ManualItemForm: React.FC<ManualItemFormProps> = ({ onAddToCart }) => {

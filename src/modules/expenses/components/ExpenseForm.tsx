@@ -57,14 +57,14 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({
   // Accounting mapping based on category
   const activeMapping = EXPENSE_CATEGORY_CONFIG[category] || {
     category,
-    account_code: '6-1005',
+    account_code: '6-105',
     account_name: 'Beban Perlengkapan & ATK Toko',
     description: '',
   };
 
   const isCash = cashSource.includes('Laci');
-  const creditAccountCode = isCash ? '1-1000' : '1-1001';
-  const creditAccountName = isCash ? 'Kas Toko Laci Kasir' : 'Bank BCA Cabang 3';
+  const creditAccountCode = isCash ? '1-101' : '1-102';
+  const creditAccountName = isCash ? 'Kas Laci' : 'Bank BCA';
   const currentSourceBalance = isCash ? cashInDrawer : bankBalance;
 
   // Process and compress image file
@@ -296,10 +296,10 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({
                 className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold focus-ring"
               >
                 <option value="Kas Tunai Laci Kasir">
-                  1-1000 — Kas Tunai Laci Kasir (Saldo: {formatRupiah(cashInDrawer)})
+                  1-101 — Kas Tunai Laci Kasir (Saldo: {formatRupiah(cashInDrawer)})
                 </option>
                 <option value="Rekening Bank BCA (Cabang 3)">
-                  1-1001 — Rekening Bank BCA Cabang 3 (Saldo: {formatRupiah(bankBalance)})
+                  1-102 — Bank BCA (Saldo: {formatRupiah(bankBalance)})
                 </option>
               </select>
               <span className="text-[11px] text-slate-500 mt-1 block">

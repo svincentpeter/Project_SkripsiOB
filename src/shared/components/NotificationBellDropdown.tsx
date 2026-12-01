@@ -15,16 +15,18 @@ import { formatDateIndo, formatRupiah } from '../utils/formatters';
 
 export interface AppNotification {
   id: string;
-  type: 'STOCK_LOW' | 'DEBT_DUE' | 'TRANSACTION' | 'PRICE_OVERRIDE';
+  type: 'STOCK_LOW' | 'DEBT_DUE' | 'TRANSACTION' | 'PRICE_OVERRIDE' | 'CASH_SESSION_PENDING';
   title: string;
   description: string;
   timestamp: string;
   isRead: boolean;
   auditId?: number;
+  sessionId?: number;
 }
 
 interface NotificationBellDropdownProps {
   notifications: AppNotification[];
+  isOwner?: boolean;
   onMarkAsRead: (id: string) => void;
   onClearAll: () => void;
   onNavigateTo: (screen: string) => void;
@@ -32,6 +34,7 @@ interface NotificationBellDropdownProps {
 
 export const NotificationBellDropdown: React.FC<NotificationBellDropdownProps> = ({
   notifications,
+  isOwner = false,
   onMarkAsRead,
   onClearAll,
   onNavigateTo,
@@ -65,7 +68,7 @@ export const NotificationBellDropdown: React.FC<NotificationBellDropdownProps> =
       </button>
 
       {isOpen && (
-        <div className="absolute right-[-48px] sm:right-0 mt-2 w-[calc(100vw-32px)] sm:w-96 max-w-sm bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in duration-200 font-['Plus_Jakarta_Sans',sans-serif]">
+        <div className="fixed left-3 right-3 top-14 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in duration-200 font-['Plus_Jakarta_Sans',sans-serif]">
           <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-900">Notifikasi Sistem</span>
@@ -98,18 +101,31 @@ export const NotificationBellDropdown: React.FC<NotificationBellDropdownProps> =
                   key={n.id}
                   onClick={() => {
                     onMarkAsRead(n.id);
+                    if (n.type === 'CASH_SESSION_PENDING') {
+                      onNavigateTo(isOwner ? 'owner_approvals_shifts' : 'ledger_cash');
+                    }
                     if (n.type === 'STOCK_LOW') onNavigateTo('inventory');
-                    if (n.type === 'DEBT_DUE') onNavigateTo('ledger');
+                    if (n.type === 'DEBT_DUE') {
+                      onNavigateTo(isOwner ? 'owner_approvals_receivables' : 'ledger');
+                    }
                     if (n.type === 'TRANSACTION') onNavigateTo('receipt');
-                    if (n.type === 'PRICE_OVERRIDE') onNavigateTo('inventory_audit_harga');
+                    if (n.type === 'PRICE_OVERRIDE') {
+                      onNavigateTo(isOwner ? 'owner_approvals_price' : 'inventory_audit_harga');
+                    }
                     setIsOpen(false);
                   }}
                   className={`p-3.5 hover:bg-slate-50 flex items-start gap-3 cursor-pointer transition-colors ${
-                    !n.isRead ? 'bg-blue-50/40' : ''
+                    n.type === 'CASH_SESSION_PENDING'
+                      ? 'bg-amber-50/70 hover:bg-amber-50'
+                      : !n.isRead
+                      ? 'bg-blue-50/40'
+                      : ''
                   }`}
                 >
                   <div className={`p-2 rounded-xl shrink-0 ${
-                    n.type === 'PRICE_OVERRIDE'
+                    n.type === 'CASH_SESSION_PENDING'
+                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                      : n.type === 'PRICE_OVERRIDE'
                       ? 'bg-blue-50 text-blue-700 border border-blue-200'
                       : n.type === 'STOCK_LOW'
                       ? 'bg-amber-50 text-amber-600'
@@ -117,6 +133,7 @@ export const NotificationBellDropdown: React.FC<NotificationBellDropdownProps> =
                       ? 'bg-rose-50 text-rose-600'
                       : 'bg-emerald-50 text-emerald-600'
                   }`}>
+                    {n.type === 'CASH_SESSION_PENDING' && <AlertTriangle className="w-4 h-4" />}
                     {n.type === 'PRICE_OVERRIDE' && <ShieldCheck className="w-4 h-4" />}
                     {n.type === 'STOCK_LOW' && <Package className="w-4 h-4" />}
                     {n.type === 'DEBT_DUE' && <Clock className="w-4 h-4" />}
@@ -124,11 +141,11 @@ export const NotificationBellDropdown: React.FC<NotificationBellDropdownProps> =
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <h4 className={`text-xs ${!n.isRead ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className={`text-xs leading-snug ${!n.isRead ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
                         {n.title}
                       </h4>
-                      <span className="text-[10px] text-slate-400">{n.timestamp}</span>
+                      <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0 mt-0.5">{n.timestamp}</span>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 leading-relaxed">
                       {n.description}
@@ -138,6 +155,22 @@ export const NotificationBellDropdown: React.FC<NotificationBellDropdownProps> =
               ))
             )}
           </div>
+
+          {isOwner && (
+            <div className="px-3 py-2.5 border-t border-slate-100 bg-slate-50/80">
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateTo('owner_approvals_history');
+                  setIsOpen(false);
+                }}
+                className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Buka Pusat Persetujuan &amp; Riwayat Owner</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

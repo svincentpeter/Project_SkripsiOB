@@ -9,7 +9,7 @@ interface Envelope<T> {
 
 export type CashSessionStatus = 'OPEN' | 'PENDING_APPROVAL' | 'CLOSED';
 
-/** Mutasi laci (akun 1-1000) per jenis jurnal selama shift; positif = masuk laci. */
+/** Mutasi laci (akun 1-101) per jenis jurnal selama shift; positif = masuk laci. */
 export interface CashSessionLine {
   reference_type: string;
   label: string;
@@ -45,7 +45,7 @@ export interface ApiCashSession {
 
 export interface CashSessionState {
   session: ApiCashSession | null;
-  /** Saldo buku laci: saldo 1-1000 + selisih shift yang belum disetujui. */
+  /** Saldo buku laci: saldo 1-101 + selisih shift yang belum disetujui. */
   book_balance: number;
 }
 
@@ -55,8 +55,8 @@ export interface CashMovementPayload {
   type: CashMovementType;
   date: string;
   amount: number;
-  /** Wajib untuk DRAWING/CAPITAL; DEPOSIT selalu 1-1000 → 1-1001. */
-  account_code?: '1-1000' | '1-1001';
+  /** Wajib untuk DRAWING/CAPITAL; DEPOSIT selalu 1-101 → 1-102. */
+  account_code?: '1-101' | '1-102';
   description: string;
 }
 
@@ -65,7 +65,8 @@ const unwrap = <T>(request: Promise<Envelope<T>>): Promise<T> => request.then((r
 /** Shift kasir dan mutasi kas pemilik; semua angka dihitung dan dijurnal server. */
 export const cashApi = {
   current: () => unwrap(apiClient.get<Envelope<CashSessionState>>('/cash-sessions/current')),
-  sessions: () => unwrap(apiClient.get<Envelope<ApiCashSession[]>>('/cash-sessions')),
+  sessions: (status?: CashSessionStatus) =>
+    unwrap(apiClient.get<Envelope<ApiCashSession[]>>('/cash-sessions', status ? { status } : undefined)),
   open: (input: { opening_float: number; opening_note?: string }) =>
     unwrap(apiClient.post<Envelope<ApiCashSession>>('/cash-sessions/open', input)),
   close: (id: number, input: { counted_cash: number; variance_reason?: string }) =>
