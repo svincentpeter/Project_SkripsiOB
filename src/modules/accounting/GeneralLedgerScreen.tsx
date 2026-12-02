@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Banknote, BookMarked, BookOpen, CalendarClock, CreditCard, ExternalLink, Factory, FileText, Landmark, ListTree, Lock, LockOpen, Plus, Scale, ShieldCheck, Users, Wallet,
+  Banknote, BookMarked, BookOpen, CalendarClock, CreditCard, ExternalLink, Factory, FileText, Landmark, ListTree, Lock, LockOpen, Plus, RefreshCw, Scale, ShieldCheck, Users, Wallet,
 } from 'lucide-react';
 import {
   ChartOfAccount,
@@ -20,7 +20,7 @@ import { useDialog, useToast } from '../../shared/components';
 import { previousMonth } from '../../services/accountingPeriod';
 import { formatDateIndo } from '../../shared/utils/formatters';
 import { ExportMenu } from '../../shared/export/ExportMenu';
-import { useServerData } from './hooks/useServerData';
+import { clearServerDataCache, useServerData } from './hooks/useServerData';
 import {
   AccountsPayableTab,
   AccountsReceivableTab,
@@ -187,8 +187,15 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [isClosingOpen, setIsClosingOpen] = useState(false);
   const [isAdjustingOpen, setIsAdjustingOpen] = useState(false);
+  const [manualRefresh, setManualRefresh] = useState(0);
+  const effectiveVersion = ledgerVersion + manualRefresh;
   const toast = useToast();
   const dialog = useDialog();
+
+  const handleForceRefresh = () => {
+    clearServerDataCache('accounting:');
+    setManualRefresh((n) => n + 1);
+  };
 
   const openAccountLedger = (accountCode: string) => {
     setFocusedLedgerAccount(accountCode);
@@ -213,7 +220,11 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
   };
 
   // Endpoint periode khusus accounting_hub: tanpa akses itu jangan kirim permintaan.
-  const periods = useServerData(() => (canUseHub ? accountingApi.periods() : Promise.resolve(null)), [ledgerVersion, canUseHub]);
+  const periods = useServerData(
+    () => accountingApi.periods(),
+    [effectiveVersion, canUseHub],
+    { enabled: canUseHub, cacheKey: `accounting:periods:v${effectiveVersion}` },
+  );
 
   const lockDate = periods.data?.lock_date ?? null;
   const latestClosing = periods.data?.closings.find((c) => !c.reopened_at) ?? null;
@@ -250,6 +261,15 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleForceRefresh}
+              title="Muat ulang data terbaru dari server"
+              className="px-2.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span>Segarkan</span>
+            </button>
             {canUseHub && (
               <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs">
                 <Lock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
@@ -387,7 +407,7 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
       <div className="pt-1">
         {activeTab === 'opening-balance' && (
           <OpeningBalanceTab
-            refreshKey={ledgerVersion}
+            refreshKey={effectiveVersion}
             isOwner={canReopenPeriod}
             initialSubTab={openingSubTab}
             products={products}
@@ -404,14 +424,14 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
           />
         )}
         {activeTab === 'journals' && (
-          <JournalTab refreshKey={ledgerVersion} onOpenManualModal={() => setIsManualOpen(true)} onReverseJournal={onReverseJournal} />
+          <JournalTab refreshKey={effectiveVersion} onOpenManualModal={() => setIsManualOpen(true)} onReverseJournal={onReverseJournal} />
         )}
         {activeTab === 'ledger' && (
-          <GeneralLedgerTab accounts={accounts} refreshKey={ledgerVersion} initialAccountCode={focusedLedgerAccount} />
+          <GeneralLedgerTab accounts={accounts} refreshKey={effectiveVersion} initialAccountCode={focusedLedgerAccount} />
         )}
         {activeTab === 'trial-balance' && (
           <TrialBalanceTab
-            refreshKey={ledgerVersion}
+            refreshKey={effectiveVersion}
             onNavigateToReports={() => setSelectedTab('reports')}
             onOpenLedger={openAccountLedger}
             onOpenOpeningBalance={() => openOpeningSubTab('sync')}
@@ -419,7 +439,7 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
         )}
         {activeTab === 'adjusting-journals' && (
           <AdjustingJournalTab
-            refreshKey={ledgerVersion}
+            refreshKey={effectiveVersion}
             onOpenAjpModal={() => setIsAdjustingOpen(true)}
             onOpenManualModal={() => setIsManualOpen(true)}
           />
@@ -429,17 +449,17 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
         )}
         {activeTab === 'receivables' && (
           <AccountsReceivableTab
-            refreshKey={ledgerVersion}
+            refreshKey={effectiveVersion}
             onLedgerChanged={onLedgerChanged}
             onNavigateToLedger={canUseHub ? openAccountLedger : undefined}
             onNavigateToOpeningReceivables={canUseHub ? () => openOpeningSubTab('sync') : undefined}
           />
         )}
         {activeTab === 'payables' && <AccountsPayableTab invoices={payableInvoices} cashInDrawer={cashInDrawer} onPayDebt={onPayDebt} />}
-        {activeTab === 'reports' && <SakEmkmReportTab refreshKey={ledgerVersion} />}
+        {activeTab === 'reports' && <SakEmkmReportTab refreshKey={effectiveVersion} />}
         {activeTab === 'cash' && (
           <CashBankTab
-            refreshKey={ledgerVersion}
+            refreshKey={effectiveVersion}
             canApprove={canApproveCash}
             canMove={canMoveCash}
             cashInDrawer={cashInDrawer}
@@ -448,8 +468,8 @@ export const GeneralLedgerScreen: React.FC<GeneralLedgerScreenProps> = ({
             onShiftApproved={onShiftApproved}
           />
         )}
-        {activeTab === 'fixed-assets' && <FixedAssetsTab refreshKey={ledgerVersion} onJournalsPosted={onLedgerChanged} />}
-        {activeTab === 'bank-recon' && <BankReconciliationTab refreshKey={ledgerVersion} onJournalsPosted={onLedgerChanged} lockDate={lockDate} />}
+        {activeTab === 'fixed-assets' && <FixedAssetsTab refreshKey={effectiveVersion} onJournalsPosted={onLedgerChanged} />}
+        {activeTab === 'bank-recon' && <BankReconciliationTab refreshKey={effectiveVersion} onJournalsPosted={onLedgerChanged} lockDate={lockDate} />}
         {visibleTabs.length === 0 && (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-xs text-slate-500">
             Peran Anda belum memiliki akses ke menu akuntansi mana pun. Hubungi pemilik untuk mengatur hak akses.

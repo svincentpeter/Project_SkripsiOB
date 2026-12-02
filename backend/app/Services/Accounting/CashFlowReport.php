@@ -3,8 +3,6 @@
 namespace App\Services\Accounting;
 
 use App\Models\Account;
-use App\Models\JournalEntry;
-use App\Models\JournalItem;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -22,24 +20,39 @@ class CashFlowReport
 
     public function build(?string $from, string $to): array
     {
-        $cashIds = Account::whereIn('account_code', self::CASH_ACCOUNTS)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $accounts = Account::all()->keyBy('id');
+        $cashIds = $accounts
+            ->filter(fn (Account $a) => in_array($a->account_code, self::CASH_ACCOUNTS, true))
+            ->keys()
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
         $buckets = array_fill_keys(['customers', 'suppliers', 'expenses', 'other_operating', 'fixed_assets', 'equity'], 0.0);
 
-        JournalEntry::with('items.account')
-            ->where('status', 'POSTED')
-            ->when($from !== null, fn ($q) => $q->where('entry_date', '>=', $from))
-            ->where('entry_date', '<=', $to)
-            ->where(fn ($q) => $q->whereNull('reference_type')->orWhereNotIn('reference_type', OpeningBalanceService::OPENING_TYPES))
-            ->whereHas('items', fn ($q) => $q->whereIn('account_id', $cashIds))
-            ->chunkById(200, function ($entries) use (&$buckets, $cashIds) {
-                foreach ($entries as $entry) {
-                    foreach ($entry->items as $item) {
-                        if (! in_array((int) $item->account_id, $cashIds, true)) {
-                            $buckets[self::bucket($item->account)] += (float) $item->credit - (float) $item->debit;
-                        }
-                    }
+        // Agregasi SQL per akun lawan untuk jurnal POSTED yang menyentuh kas/bank (hindari hidrasi ribuan model Eloquent).
+        if ($cashIds !== []) {
+            $rows = DB::table('journal_items as i')
+                ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+                ->where('e.status', 'POSTED')
+                ->when($from !== null, fn ($q) => $q->where('e.entry_date', '>=', $from))
+                ->where('e.entry_date', '<=', $to)
+                ->where(fn ($q) => $q->whereNull('e.reference_type')->orWhereNotIn('e.reference_type', OpeningBalanceService::OPENING_TYPES))
+                ->whereNotIn('i.account_id', $cashIds)
+                ->whereExists(fn ($q) => $q->select(DB::raw(1))
+                    ->from('journal_items as ci')
+                    ->whereColumn('ci.journal_entry_id', 'e.id')
+                    ->whereIn('ci.account_id', $cashIds))
+                ->groupBy('i.account_id')
+                ->selectRaw('i.account_id, SUM(i.credit - i.debit) as net')
+                ->get();
+
+            foreach ($rows as $row) {
+                $account = $accounts->get((int) $row->account_id);
+                if ($account !== null) {
+                    $buckets[self::bucket($account)] += (float) $row->net;
                 }
-            });
+            }
+        }
 
         $buckets = array_map(fn (float $v) => round($v, 2), $buckets);
         $operating = round($buckets['customers'] + $buckets['suppliers'] + $buckets['expenses'] + $buckets['other_operating'], 2);
@@ -76,9 +89,19 @@ class CashFlowReport
     public static function cashBalances(string $asOf): array
     {
         $balances = ['1-101' => 0.0, '1-102' => 0.0];
-        foreach (LedgerBalances::forRange(null, $asOf) as $b) {
-            if (array_key_exists($b->account->account_code, $balances)) {
-                $balances[$b->account->account_code] = $b->signed('DEBIT');
+        $rows = DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->join('accounts as a', 'a.id', '=', 'i.account_id')
+            ->where('e.status', 'POSTED')
+            ->where('e.entry_date', '<=', $asOf)
+            ->whereIn('a.account_code', self::CASH_ACCOUNTS)
+            ->groupBy('a.account_code')
+            ->selectRaw('a.account_code, SUM(i.debit - i.credit) as balance')
+            ->get();
+
+        foreach ($rows as $row) {
+            if (array_key_exists($row->account_code, $balances)) {
+                $balances[$row->account_code] = round((float) $row->balance, 2);
             }
         }
 
@@ -92,14 +115,19 @@ class CashFlowReport
      */
     private static function openingCashWithin(?string $from, string $to, array $cashIds): float
     {
-        return (float) JournalItem::query()
-            ->whereIn('account_id', $cashIds)
-            ->whereHas('journalEntry', fn ($q) => $q
-                ->where('status', 'POSTED')
-                ->whereIn('reference_type', OpeningBalanceService::OPENING_TYPES)
-                ->when($from !== null, fn ($q) => $q->where('entry_date', '>=', $from))
-                ->where('entry_date', '<=', $to))
-            ->sum(DB::raw('debit - credit'));
+        if ($cashIds === []) {
+            return 0.0;
+        }
+
+        return (float) DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->whereIn('i.account_id', $cashIds)
+            ->where('e.status', 'POSTED')
+            ->whereIn('e.reference_type', OpeningBalanceService::OPENING_TYPES)
+            ->when($from !== null, fn ($q) => $q->where('e.entry_date', '>=', $from))
+            ->where('e.entry_date', '<=', $to)
+            ->selectRaw('COALESCE(SUM(i.debit - i.credit), 0) as net')
+            ->value('net');
     }
 
     private static function bucket(Account $account): string

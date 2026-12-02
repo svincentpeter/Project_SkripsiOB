@@ -1,6 +1,10 @@
 // Client HTTP terstandarisasi untuk koneksi React ke Laravel 12 REST API
 
-const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://127.0.0.1:8000/api/v1';
+// Saat development (Vite dev server), gunakan relative '/api/v1' agar melewati Vite proxy (same-origin, tanpa CORS OPTIONS preflight).
+// Pada build produksi atau jika VITE_API_URL disetel, gunakan URL tersebut.
+const API_BASE_URL =
+  (import.meta as any).env?.VITE_API_URL ||
+  ((import.meta as any).env?.DEV ? '/api/v1' : 'http://127.0.0.1:8000/api/v1');
 
 /** URL lengkap untuk berkas publik backend, mis. '/storage/expenses/BKK-....jpg'. */
 export const assetUrl = (path: string): string =>
@@ -46,9 +50,10 @@ async function request<T>(endpoint: string, options: RequestInit & { timeoutMs?:
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const hasBody = options.body !== undefined && options.body !== null;
   const headers: Record<string, string> = {
     'Accept': 'application/json',
-    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(!isFormData && hasBody ? { 'Content-Type': 'application/json' } : {}),
     ...(options.headers as Record<string, string> || {}),
   };
   const token = authToken.get();

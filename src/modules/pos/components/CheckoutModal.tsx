@@ -84,8 +84,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Daftar pelanggan terdaftar (untuk mode Transaksi DP & Faktur BON)
   const customersReq = useServerData<CustomerItem[]>(
-    () => (isOpen ? accountingApi.listCustomers().catch(() => []) : Promise.resolve([])),
-    [isOpen]
+    () => accountingApi.listCustomers().catch(() => []),
+    [isOpen],
+    { enabled: isOpen, cacheKey: 'pos:customers', ttlMs: 60_000 }
   );
   const customerList = customersReq.data ?? [];
 
@@ -104,8 +105,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Provider transfer & Midtrans dari server: fee MDR yang tampil sama dengan yang dibukukan checkout.
   const paymentOptions = useServerData<PaymentOptions | null>(
-    () => (isOpen ? paymentApi.getPaymentOptions() : Promise.resolve(null)),
-    [isOpen]
+    () => paymentApi.getPaymentOptions(),
+    [isOpen],
+    { enabled: isOpen, cacheKey: 'pos:payment-options', ttlMs: 120_000 }
   );
   const bankOptions = (paymentOptions.data?.bank_providers ?? []).filter((b) => b.is_active);
   const qrisOptions = (paymentOptions.data?.qris_providers ?? []).filter((q) => q.is_active);

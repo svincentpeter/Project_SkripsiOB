@@ -61,7 +61,7 @@ class CalkReport
                 'accrued_expenses' => ['balance' => self::balance($balances, '2-102', 'CREDIT')],
                 'fixed_assets' => $this->fixedAssets($period, $end, $balances, self::balance($monthly, DepreciationService::EXPENSE_ACCOUNT, 'DEBIT')),
                 'payables' => $this->payables($end, self::balance($balances, '2-101', 'CREDIT')),
-                'equity' => $this->reports->balanceSheet($end)['equity'],
+                'equity' => $this->reports->balanceSheet($end, $balances->values())['equity'],
             ],
         ];
     }

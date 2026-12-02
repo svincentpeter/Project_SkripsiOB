@@ -40,10 +40,19 @@ export const BankReconciliationTab: React.FC<BankReconciliationTabProps> = ({ re
   const [directionFilter, setDirectionFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
   const fileRef = useRef<HTMLInputElement>(null);
   const isCurrent = period === currentMonth();
-  const report = useServerData(() => sakEmkmApi.bankReconciliation(period), [period, refreshKey]);
+  const report = useServerData(
+    () => sakEmkmApi.bankReconciliation(period),
+    [period, refreshKey],
+    { cacheKey: `accounting:bank-recon:${period}:v${refreshKey}` },
+  );
   // Laporan bulan lalu dinilai per akhir bulannya: jurnal yang baru dicocokkan belakangan tetap tampil "belum muncul".
   // Status pencocokan saat ini diambil dari laporan bulan berjalan (outstanding = belum dicocokkan sama sekali).
-  const now = useServerData(() => (isCurrent ? Promise.resolve(null) : sakEmkmApi.bankReconciliation(currentMonth())), [period, refreshKey]);
+  const currentPeriod = currentMonth();
+  const now = useServerData(
+    () => sakEmkmApi.bankReconciliation(currentPeriod),
+    [period, currentPeriod, refreshKey],
+    { enabled: !isCurrent, cacheKey: `accounting:bank-recon:${currentPeriod}:v${refreshKey}` },
+  );
   const r = report.data;
   const unmatched = (isCurrent ? r : now.data)?.outstanding_ledger ?? [];
   const unmatchedIds = new Set(unmatched.map((i) => i.journal_item_id));

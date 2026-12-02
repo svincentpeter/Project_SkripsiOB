@@ -23,6 +23,27 @@ class AccountingReportApiTest extends TestCase
             ->assertJsonStructure(['data' => ['account', 'opening_balance', 'total_debit', 'total_credit', 'ending_balance', 'mutations']]);
     }
 
+    public function test_can_fetch_general_ledger_batch_matching_single_endpoints(): void
+    {
+        $single101 = $this->getJson('/api/v1/accounting/general-ledger?account_code=1-101')->assertOk()->json('data');
+        $single102 = $this->getJson('/api/v1/accounting/general-ledger?account_code=1-102')->assertOk()->json('data');
+
+        $batch = $this->getJson('/api/v1/accounting/general-ledger/batch?account_codes=1-101,1-102')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(2, $batch);
+        $this->assertSame($single101, $batch[0]);
+        $this->assertSame($single102, $batch[1]);
+    }
+
+    public function test_opening_receivables_endpoint_returns_reconciliation_meta(): void
+    {
+        $this->getJson('/api/v1/accounting/opening-balance/receivables')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'data', 'meta' => ['ledger_balance', 'subledger_outstanding', 'difference']]);
+    }
+
     public function test_can_fetch_trial_balance(): void
     {
         $this->getJson('/api/v1/accounting/trial-balance')

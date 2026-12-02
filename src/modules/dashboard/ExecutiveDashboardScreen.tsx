@@ -73,7 +73,11 @@ export const ExecutiveDashboardScreen: React.FC<ExecutiveDashboardScreenProps> =
   const today = localDate();
   const monthPrefix = today.slice(0, 7);
   const range = dashboardRange(today);
-  const recap = useServerData(() => reportsApi.dailyRecap(range.from, range.to), [range.from, range.to, ledgerVersion]);
+  const recap = useServerData(
+    () => reportsApi.dailyRecap(range.from, range.to),
+    [range.from, range.to, ledgerVersion],
+    { cacheKey: `reports:daily-recap:${range.from}:${range.to}:v${ledgerVersion}` },
+  );
   const summary = summarizeDashboard(recap.data, today);
   const todayRow = summary.today;
   const month = summary.month;

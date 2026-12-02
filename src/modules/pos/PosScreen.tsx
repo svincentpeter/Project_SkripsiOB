@@ -63,7 +63,7 @@ interface PosScreenProps {
   cashInDrawer: number | null;
   /** Izin `cash_session`: tombol buka/tutup shift kasir. */
   canUseCashSession?: boolean;
-  timeString: string;
+  timeString?: string;
   onExitToBackoffice?: () => void;
   onOpenWireframeModal?: () => void;
   isEmptyState?: boolean;

@@ -54,8 +54,16 @@ export const CashBankTab: React.FC<CashBankTabProps> = ({
 }) => {
   const toast = useToast();
   const dialog = useDialog();
-  const sessions = useServerData(() => (canApprove ? cashApi.sessions() : Promise.resolve([] as ApiCashSession[])), [refreshKey, canApprove]);
-  const movements = useServerData(() => (canMove ? cashApi.movements() : Promise.resolve([] as ApiJournal[])), [refreshKey, canMove]);
+  const sessions = useServerData(
+    () => cashApi.sessions(),
+    [refreshKey, canApprove],
+    { enabled: canApprove, cacheKey: `accounting:cash-sessions:v${refreshKey}` },
+  );
+  const movements = useServerData(
+    () => cashApi.movements(),
+    [refreshKey, canMove],
+    { enabled: canMove, cacheKey: `accounting:cash-movements:v${refreshKey}` },
+  );
   const [approvingId, setApprovingId] = useState<number | null>(null);
   const [type, setType] = useState<CashMovementType>('DEPOSIT');
   const [account, setAccount] = useState<'1-101' | '1-102'>('1-101');

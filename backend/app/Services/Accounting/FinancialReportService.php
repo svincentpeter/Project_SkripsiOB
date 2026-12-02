@@ -3,9 +3,8 @@
 namespace App\Services\Accounting;
 
 use App\Models\Account;
-use App\Models\JournalItem;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -35,65 +34,62 @@ class FinancialReportService
         $openingTypes = OpeningBalanceService::OPENING_TYPES;
         $adjustmentTypes = self::ADJUSTMENT_TYPES;
 
-        $openingSums = DB::table('journal_items as i')
-            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
-            ->where('e.status', 'POSTED')
-            ->where(function ($q) use ($startDate, $asOf, $openingTypes) {
-                if ($startDate !== null) {
-                    $q->where('e.entry_date', '<', $startDate)
-                        ->orWhere(function ($in) use ($startDate, $asOf, $openingTypes) {
-                            $in->where('e.entry_date', '>=', $startDate)
-                                ->where('e.entry_date', '<=', $asOf)
-                                ->whereIn('e.reference_type', $openingTypes);
-                        });
-                } else {
-                    $q->where('e.entry_date', '<=', $asOf)
-                        ->whereIn('e.reference_type', $openingTypes);
-                }
-            })
-            ->groupBy('i.account_id')
-            ->selectRaw('i.account_id, SUM(i.debit) as debit, SUM(i.credit) as credit')
-            ->get()
-            ->keyBy('account_id');
+        $openPlaceholders = implode(',', array_fill(0, count($openingTypes), '?'));
+        $adjPlaceholders = implode(',', array_fill(0, count($adjustmentTypes), '?'));
 
-        $mutationSums = DB::table('journal_items as i')
+        if ($startDate !== null) {
+            $openCond = "(e.entry_date < ? OR (e.entry_date >= ? AND e.reference_type IN ({$openPlaceholders})))";
+            $openBindings = array_merge([$startDate, $startDate], $openingTypes);
+
+            $mutCond = "(e.entry_date >= ? AND (e.reference_type IS NULL OR e.reference_type NOT IN ({$openPlaceholders})))";
+            $mutBindings = array_merge([$startDate], $openingTypes);
+
+            $adjCond = "(e.entry_date >= ? AND e.reference_type IN ({$adjPlaceholders}))";
+            $adjBindings = array_merge([$startDate], $adjustmentTypes);
+        } else {
+            $openCond = "(e.reference_type IN ({$openPlaceholders}))";
+            $openBindings = $openingTypes;
+
+            $mutCond = "(e.reference_type IS NULL OR e.reference_type NOT IN ({$openPlaceholders}))";
+            $mutBindings = $openingTypes;
+
+            $adjCond = "(e.reference_type IN ({$adjPlaceholders}))";
+            $adjBindings = $adjustmentTypes;
+        }
+
+        // Satu kali scan agregasi kondisional menggantikan 3 query terpisah ke journal_items/journal_entries.
+        $sums = DB::table('journal_items as i')
             ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
             ->where('e.status', 'POSTED')
-            ->when($startDate !== null, fn ($q) => $q->where('e.entry_date', '>=', $startDate))
             ->where('e.entry_date', '<=', $asOf)
-            ->where(fn ($q) => $q->whereNull('e.reference_type')->orWhereNotIn('e.reference_type', $openingTypes))
             ->groupBy('i.account_id')
-            ->selectRaw('i.account_id, SUM(i.debit) as debit, SUM(i.credit) as credit')
+            ->selectRaw(
+                "i.account_id,
+                SUM(CASE WHEN {$openCond} THEN i.debit ELSE 0 END) as open_debit,
+                SUM(CASE WHEN {$openCond} THEN i.credit ELSE 0 END) as open_credit,
+                SUM(CASE WHEN {$mutCond} THEN i.debit ELSE 0 END) as mut_debit,
+                SUM(CASE WHEN {$mutCond} THEN i.credit ELSE 0 END) as mut_credit,
+                SUM(CASE WHEN {$adjCond} THEN i.debit ELSE 0 END) as adj_debit,
+                SUM(CASE WHEN {$adjCond} THEN i.credit ELSE 0 END) as adj_credit",
+                array_merge($openBindings, $openBindings, $mutBindings, $mutBindings, $adjBindings, $adjBindings)
+            )
             ->get()
             ->keyBy('account_id');
 
-        $adjustmentSums = DB::table('journal_items as i')
-            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
-            ->where('e.status', 'POSTED')
-            ->when($startDate !== null, fn ($q) => $q->where('e.entry_date', '>=', $startDate))
-            ->where('e.entry_date', '<=', $asOf)
-            ->whereIn('e.reference_type', $adjustmentTypes)
-            ->groupBy('i.account_id')
-            ->selectRaw('i.account_id, SUM(i.debit) as debit, SUM(i.credit) as credit')
-            ->get()
-            ->keyBy('account_id');
+        $rows = Account::orderBy('account_code')->get()->map(function (Account $account) use ($sums) {
+            $row = $sums->get($account->id);
 
-        $rows = Account::orderBy('account_code')->get()->map(function (Account $account) use ($openingSums, $mutationSums, $adjustmentSums) {
-            $openRow = $openingSums->get($account->id);
-            $mutRow = $mutationSums->get($account->id);
-            $adjRow = $adjustmentSums->get($account->id);
-
-            $openRawD = round((float) ($openRow?->debit ?? 0), 2);
-            $openRawC = round((float) ($openRow?->credit ?? 0), 2);
+            $openRawD = round((float) ($row?->open_debit ?? 0), 2);
+            $openRawC = round((float) ($row?->open_credit ?? 0), 2);
             $openNet = round($openRawD - $openRawC, 2);
             $openingDebit = $openNet > 0 ? $openNet : 0.0;
             $openingCredit = $openNet < 0 ? -$openNet : 0.0;
 
-            $mutDebit = round((float) ($mutRow?->debit ?? 0), 2);
-            $mutCredit = round((float) ($mutRow?->credit ?? 0), 2);
+            $mutDebit = round((float) ($row?->mut_debit ?? 0), 2);
+            $mutCredit = round((float) ($row?->mut_credit ?? 0), 2);
 
-            $adjDebit = round((float) ($adjRow?->debit ?? 0), 2);
-            $adjCredit = round((float) ($adjRow?->credit ?? 0), 2);
+            $adjDebit = round((float) ($row?->adj_debit ?? 0), 2);
+            $adjCredit = round((float) ($row?->adj_credit ?? 0), 2);
 
             $unadjNet = round(($openRawD + $mutDebit - $adjDebit) - ($openRawC + $mutCredit - $adjCredit), 2);
             $unadjDebit = $unadjNet > 0 ? $unadjNet : 0.0;
@@ -160,102 +156,152 @@ class FinancialReportService
     public function generalLedger(string $accountCode, ?string $from, ?string $to): array
     {
         $account = Account::where('account_code', $accountCode)->firstOrFail();
-        $sign = $account->normal_balance === 'DEBIT' ? 1 : -1;
+
+        return $this->buildGeneralLedgers(collect([$account]), $from, $to)[0];
+    }
+
+    /**
+     * Kartu Buku Besar untuk banyak akun sekaligus (1–2 query database untuk mode "Semua Akun Bersaldo").
+     *
+     * @param  list<string>  $accountCodes
+     * @return list<array<string, mixed>>
+     */
+    public function generalLedgerBatch(array $accountCodes, ?string $from, ?string $to): array
+    {
+        $codes = array_values(array_unique(array_filter(array_map('trim', $accountCodes))));
+        if ($codes === []) {
+            return [];
+        }
+
+        $accounts = Account::whereIn('account_code', $codes)->orderBy('account_code')->get();
+        if ($accounts->isEmpty()) {
+            return [];
+        }
+
+        return $this->buildGeneralLedgers($accounts, $from, $to);
+    }
+
+    /**
+     * @param  Collection<int, Account>  $accounts
+     * @return list<array<string, mixed>>
+     */
+    private function buildGeneralLedgers(Collection $accounts, ?string $from, ?string $to): array
+    {
+        $accountIds = $accounts->pluck('id')->all();
         $openingTypes = OpeningBalanceService::OPENING_TYPES;
 
-        $priorBalance = 0.0;
+        $priorByAccount = collect();
         if ($from !== null) {
-            $prior = self::postedItems($account->id)
+            $priorByAccount = DB::table('journal_items as i')
+                ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+                ->whereIn('i.account_id', $accountIds)
+                ->where('e.status', 'POSTED')
                 ->where('e.entry_date', '<', $from)
-                ->selectRaw('COALESCE(SUM(journal_items.debit), 0) as d, COALESCE(SUM(journal_items.credit), 0) as c')
-                ->first();
-            $priorBalance = round($sign * ((float) $prior->d - (float) $prior->c), 2);
+                ->groupBy('i.account_id')
+                ->selectRaw('i.account_id, COALESCE(SUM(i.debit), 0) as d, COALESCE(SUM(i.credit), 0) as c')
+                ->get()
+                ->keyBy('account_id');
         }
 
-        $openingItems = self::postedItems($account->id)
+        // Ambil seluruh mutasi (termasuk jurnal pembuka) dalam 1 query lalu pisahkan di PHP.
+        $allItems = DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->whereIn('i.account_id', $accountIds)
+            ->where('e.status', 'POSTED')
             ->when($from !== null, fn ($q) => $q->where('e.entry_date', '>=', $from))
             ->when($to !== null, fn ($q) => $q->where('e.entry_date', '<=', $to))
-            ->whereIn('e.reference_type', $openingTypes)
-            ->orderBy('e.entry_date')->orderBy('e.id')->orderBy('journal_items.id')
+            ->orderBy('i.account_id')
+            ->orderBy('e.entry_date')
+            ->orderBy('e.id')
+            ->orderBy('i.id')
             ->get([
-                'journal_items.id', 'journal_items.debit', 'journal_items.credit', 'journal_items.note',
+                'i.id', 'i.account_id', 'i.debit', 'i.credit', 'i.note',
                 'e.entry_number', 'e.entry_date', 'e.reference_type', 'e.reference_id', 'e.description',
-            ]);
+            ])
+            ->groupBy('account_id');
 
-        $periodOpeningDelta = 0.0;
-        $openingEntries = [];
-        foreach ($openingItems as $item) {
-            $debit = (float) $item->debit;
-            $credit = (float) $item->credit;
-            $signed = round($sign * ($debit - $credit), 2);
-            $periodOpeningDelta = round($periodOpeningDelta + $signed, 2);
-            $openingEntries[] = [
-                'id' => $item->id,
-                'entry_number' => $item->entry_number,
-                'date' => Carbon::parse($item->entry_date)->toDateString(),
-                'reference_type' => $item->reference_type,
-                'reference_id' => $item->reference_id,
-                'description' => $item->description,
-                'note' => $item->note,
-                'debit' => $debit,
-                'credit' => $credit,
-                'signed_amount' => $signed,
+        $results = [];
+        foreach ($accounts as $account) {
+            $sign = $account->normal_balance === 'DEBIT' ? 1 : -1;
+            $priorRow = $priorByAccount->get($account->id);
+            $priorBalance = $priorRow !== null
+                ? round($sign * ((float) $priorRow->d - (float) $priorRow->c), 2)
+                : 0.0;
+
+            $periodOpeningDelta = 0.0;
+            $openingEntries = [];
+            $regularItems = [];
+
+            foreach ($allItems->get($account->id, collect()) as $item) {
+                $isOpening = $item->reference_type !== null && in_array($item->reference_type, $openingTypes, true);
+                if ($isOpening) {
+                    $debit = (float) $item->debit;
+                    $credit = (float) $item->credit;
+                    $signed = round($sign * ($debit - $credit), 2);
+                    $periodOpeningDelta = round($periodOpeningDelta + $signed, 2);
+                    $openingEntries[] = [
+                        'id' => (int) $item->id,
+                        'entry_number' => $item->entry_number,
+                        'date' => substr((string) $item->entry_date, 0, 10),
+                        'reference_type' => $item->reference_type,
+                        'reference_id' => $item->reference_id,
+                        'description' => $item->description,
+                        'note' => $item->note,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'signed_amount' => $signed,
+                    ];
+                } else {
+                    $regularItems[] = $item;
+                }
+            }
+
+            $opening = round($priorBalance + $periodOpeningDelta, 2);
+            $running = $opening;
+            $totalDebit = 0.0;
+            $totalCredit = 0.0;
+            $mutations = [];
+
+            foreach ($regularItems as $item) {
+                $debit = (float) $item->debit;
+                $credit = (float) $item->credit;
+                $totalDebit += $debit;
+                $totalCredit += $credit;
+                $running = round($running + $sign * ($debit - $credit), 2);
+                $mutations[] = [
+                    'id' => (int) $item->id,
+                    'entry_number' => $item->entry_number,
+                    'date' => substr((string) $item->entry_date, 0, 10),
+                    'reference_type' => $item->reference_type,
+                    'reference_id' => $item->reference_id,
+                    'description' => $item->description,
+                    'note' => $item->note,
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'running_balance' => $running,
+                ];
+            }
+
+            $results[] = [
+                'account' => [
+                    'account_code' => $account->account_code,
+                    'account_name' => $account->account_name,
+                    'account_type' => $account->account_type,
+                    'normal_balance' => $account->normal_balance,
+                ],
+                'start_date' => $from,
+                'end_date' => $to,
+                'prior_balance' => $priorBalance,
+                'opening_balance' => $opening,
+                'opening_entries' => $openingEntries,
+                'total_debit' => round($totalDebit, 2),
+                'total_credit' => round($totalCredit, 2),
+                'ending_balance' => $running,
+                'mutations' => $mutations,
             ];
         }
 
-        $opening = round($priorBalance + $periodOpeningDelta, 2);
-
-        $items = self::postedItems($account->id)
-            ->when($from !== null, fn ($q) => $q->where('e.entry_date', '>=', $from))
-            ->when($to !== null, fn ($q) => $q->where('e.entry_date', '<=', $to))
-            ->where(fn ($q) => $q->whereNull('e.reference_type')->orWhereNotIn('e.reference_type', $openingTypes))
-            ->orderBy('e.entry_date')->orderBy('e.id')->orderBy('journal_items.id')
-            ->get([
-                'journal_items.id', 'journal_items.debit', 'journal_items.credit', 'journal_items.note',
-                'e.entry_number', 'e.entry_date', 'e.reference_type', 'e.reference_id', 'e.description',
-            ]);
-
-        $running = $opening;
-        $totalDebit = 0.0;
-        $totalCredit = 0.0;
-        $mutations = [];
-        foreach ($items as $item) {
-            $debit = (float) $item->debit;
-            $credit = (float) $item->credit;
-            $totalDebit += $debit;
-            $totalCredit += $credit;
-            $running = round($running + $sign * ($debit - $credit), 2);
-            $mutations[] = [
-                'id' => $item->id,
-                'entry_number' => $item->entry_number,
-                'date' => Carbon::parse($item->entry_date)->toDateString(),
-                'reference_type' => $item->reference_type,
-                'reference_id' => $item->reference_id,
-                'description' => $item->description,
-                'note' => $item->note,
-                'debit' => $debit,
-                'credit' => $credit,
-                'running_balance' => $running,
-            ];
-        }
-
-        return [
-            'account' => [
-                'account_code' => $account->account_code,
-                'account_name' => $account->account_name,
-                'account_type' => $account->account_type,
-                'normal_balance' => $account->normal_balance,
-            ],
-            'start_date' => $from,
-            'end_date' => $to,
-            'prior_balance' => $priorBalance,
-            'opening_balance' => $opening,
-            'opening_entries' => $openingEntries,
-            'total_debit' => round($totalDebit, 2),
-            'total_credit' => round($totalCredit, 2),
-            'ending_balance' => $running,
-            'mutations' => $mutations,
-        ];
+        return $results;
     }
 
     public function incomeStatement(?string $from, string $to): array
@@ -288,12 +334,16 @@ class FinancialReportService
         ];
     }
 
-    public function balanceSheet(string $asOf): array
+    /**
+     * @param  Collection<int, AccountBalance>|null  $preloadedBalances  saldo per akun s/d $asOf bila sudah dihitung pemanggil (mis. CALK)
+     */
+    public function balanceSheet(string $asOf, ?Collection $preloadedBalances = null): array
     {
         $sections = ['current_assets' => [], 'fixed_assets' => [], 'liabilities' => [], 'equity' => []];
         $unclosedEarnings = 0.0;
 
-        foreach (LedgerBalances::forRange(null, $asOf) as $b) {
+        $balances = $preloadedBalances ?? LedgerBalances::forRange(null, $asOf);
+        foreach ($balances as $b) {
             $type = $b->account->account_type;
             if ($type === 'REVENUE' || $type === 'EXPENSE') {
                 $unclosedEarnings += $b->signed('CREDIT');
@@ -329,8 +379,12 @@ class FinancialReportService
         ];
     }
 
-    public function equityChanges(?string $from, string $to): array
-    {
+    public function equityChanges(
+        ?string $from,
+        string $to,
+        ?float $precomputedNetIncome = null,
+        ?float $precomputedClosingEquity = null,
+    ): array {
         $priorOpening = $from === null
             ? 0.0
             : $this->balanceSheet(Carbon::parse($from)->subDay()->toDateString())['equity']['total'];
@@ -370,8 +424,8 @@ class FinancialReportService
         $drawings = round($debitRow ? ((float) $debitRow->d - (float) $debitRow->c) : 0.0, 2);
         $contributions = round($creditRow ? ((float) $creditRow->c - (float) $creditRow->d) : 0.0, 2);
 
-        $netIncome = $this->incomeStatement($from, $to)['net_income'];
-        $closing = $this->balanceSheet($to)['equity']['total'];
+        $netIncome = $precomputedNetIncome ?? $this->incomeStatement($from, $to)['net_income'];
+        $closing = $precomputedClosingEquity ?? $this->balanceSheet($to)['equity']['total'];
 
         return [
             'opening_equity' => $opening,
@@ -385,20 +439,16 @@ class FinancialReportService
 
     public function financialStatements(?string $from, string $to): array
     {
+        $income = $this->incomeStatement($from, $to);
+        $balance = $this->balanceSheet($to);
+        $equity = $this->equityChanges($from, $to, $income['net_income'], $balance['equity']['total']);
+
         return [
             'period' => ['start_date' => $from, 'end_date' => $to],
-            'income_statement' => $this->incomeStatement($from, $to),
-            'balance_sheet' => $this->balanceSheet($to),
-            'equity_changes' => $this->equityChanges($from, $to),
+            'income_statement' => $income,
+            'balance_sheet' => $balance,
+            'equity_changes' => $equity,
         ];
-    }
-
-    private static function postedItems(int $accountId): Builder
-    {
-        return JournalItem::query()
-            ->join('journal_entries as e', 'e.id', '=', 'journal_items.journal_entry_id')
-            ->where('journal_items.account_id', $accountId)
-            ->where('e.status', 'POSTED');
     }
 
     /**

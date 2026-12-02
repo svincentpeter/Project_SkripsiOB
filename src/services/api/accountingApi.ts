@@ -65,6 +65,14 @@ export const accountingApi = {
     data(apiClient.post<Envelope<ApiJournal>>(`/accounting/journals/${encodeURIComponent(entryNumber)}/reverse`, { reason })),
   generalLedger: (query: { account_code: string; start_date?: string; end_date?: string }) =>
     data(apiClient.get<Envelope<ApiLedger>>('/accounting/general-ledger', query)),
+  generalLedgerBatch: (query: { account_codes: string[]; start_date?: string; end_date?: string }) =>
+    data(
+      apiClient.get<Envelope<ApiLedger[]>>('/accounting/general-ledger/batch', {
+        account_codes: query.account_codes.join(','),
+        start_date: query.start_date,
+        end_date: query.end_date,
+      }),
+    ),
   trialBalance: (query: string | { start_date?: string; end_date?: string; as_of?: string }) => {
     const params = typeof query === 'string' ? { as_of: query } : query;
     return data(apiClient.get<Envelope<ApiTrialBalance>>('/accounting/trial-balance', params));
@@ -106,6 +114,15 @@ export const accountingApi = {
       )
     ),
   listOpeningReceivables: () => data(apiClient.get<Envelope<OpeningReceivable[]>>('/accounting/opening-balance/receivables')),
+  listOpeningReceivablesWithMeta: () =>
+    apiClient
+      .get<Envelope<OpeningReceivable[]> & { meta?: { ledger_balance: number; subledger_outstanding: number; difference: number } }>(
+        '/accounting/opening-balance/receivables',
+      )
+      .then((res) => ({
+        items: res.data,
+        meta: res.meta ?? null,
+      })),
   createOpeningReceivable: (input: OpeningReceivableInput) =>
     data(apiClient.post<Envelope<{ receivable: OpeningReceivable; journal: ApiJournal }>>('/accounting/opening-balance/receivables', input)),
   voidOpeningReceivable: (id: number, reason: string) =>

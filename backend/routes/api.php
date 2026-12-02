@@ -231,6 +231,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('journals/manual', [AccountingReportController::class, 'createManualJournal']);
                 Route::post('journals/{entryNumber}/reverse', [AccountingReportController::class, 'reverseJournal']);
                 Route::get('general-ledger', [AccountingReportController::class, 'generalLedger']);
+                Route::get('general-ledger/batch', [AccountingReportController::class, 'generalLedgerBatch']);
                 Route::get('trial-balance', [AccountingReportController::class, 'trialBalance']);
                 Route::get('periods', [AccountingPeriodController::class, 'index']);
                 Route::post('periods/close', [AccountingPeriodController::class, 'close']);

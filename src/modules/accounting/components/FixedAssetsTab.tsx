@@ -26,7 +26,11 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
   const [assetSearch, setAssetSearch] = useState('');
   const [assetStatusFilter, setAssetStatusFilter] = useState<'ALL' | 'ACTIVE' | 'VOID'>('ALL');
   const [assetCategoryFilter, setAssetCategoryFilter] = useState<string>('ALL');
-  const register = useServerData(() => sakEmkmApi.fixedAssets(), [refreshKey]);
+  const register = useServerData(
+    () => sakEmkmApi.fixedAssets(),
+    [refreshKey],
+    { cacheKey: `accounting:fixed-assets:v${refreshKey}` },
+  );
 
   const assetCategories = useMemo(() => {
     const cats = new Set<string>();
@@ -52,7 +56,11 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
       return true;
     });
   }, [register.data, assetSearch, assetStatusFilter, assetCategoryFilter]);
-  const preview = useServerData(() => sakEmkmApi.depreciationPreview(period), [period, refreshKey]);
+  const preview = useServerData(
+    () => sakEmkmApi.depreciationPreview(period),
+    [period, refreshKey],
+    { cacheKey: `accounting:depreciation-preview:${period}:v${refreshKey}` },
+  );
   const assetPagination = usePagination(filteredAssets, 10, [assetSearch, assetStatusFilter, assetCategoryFilter]);
   const reloadAll = () => {
     register.reload();

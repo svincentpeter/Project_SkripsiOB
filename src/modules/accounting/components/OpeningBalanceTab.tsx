@@ -222,18 +222,31 @@ export const OpeningBalanceTab: React.FC<OpeningBalanceTabProps> = ({
   const summaryReq = useServerData<OpeningBalanceSummary>(
     () => accountingApi.openingBalanceSummary(),
     [refreshKey, localVersion],
+    { cacheKey: `accounting:opening-summary:v${refreshKey}:${localVersion}` },
   );
   const invDocsReq = useServerData<OpeningInventoryDocument[]>(
-    () => (subTab === 'inventory' ? accountingApi.listOpeningInventory() : Promise.resolve([])),
+    () => accountingApi.listOpeningInventory(),
     [subTab === 'inventory', refreshKey, localVersion],
+    {
+      enabled: subTab === 'inventory',
+      cacheKey: `accounting:opening-inventory:v${refreshKey}:${localVersion}`,
+    },
   );
   const receivablesReq = useServerData<OpeningReceivable[]>(
-    () => (subTab === 'receivables' ? accountingApi.listOpeningReceivables() : Promise.resolve([])),
+    () => accountingApi.listOpeningReceivables(),
     [subTab === 'receivables', refreshKey, localVersion],
+    {
+      enabled: subTab === 'receivables',
+      cacheKey: `accounting:opening-receivables-list:v${refreshKey}:${localVersion}`,
+    },
   );
   const payablesReq = useServerData<ApiPurchase[]>(
-    () => (subTab === 'payables' ? accountingApi.listOpeningPayables() : Promise.resolve([])),
+    () => accountingApi.listOpeningPayables(),
     [subTab === 'payables', refreshKey, localVersion],
+    {
+      enabled: subTab === 'payables',
+      cacheKey: `accounting:opening-payables-list:v${refreshKey}:${localVersion}`,
+    },
   );
 
   const summary = summaryReq.data;

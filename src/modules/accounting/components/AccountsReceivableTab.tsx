@@ -12,7 +12,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { OpeningBalanceSummary, OpeningReceivable } from '../../../shared/types';
+import type { OpeningReceivable } from '../../../shared/types';
 import { accountingApi } from '../../../services/api';
 import type { ApiJournal } from '../../../services/api';
 import { localDate } from '../../../services/accountingPeriod';
@@ -48,13 +48,10 @@ export const AccountsReceivableTab: React.FC<AccountsReceivableTabProps> = ({
   const [payNotes, setPayNotes] = useState('');
   const [paySubmitting, setPaySubmitting] = useState(false);
 
-  const listReq = useServerData<OpeningReceivable[]>(
-    () => accountingApi.listOpeningReceivables(),
+  const listReq = useServerData(
+    () => accountingApi.listOpeningReceivablesWithMeta(),
     [refreshKey, localVersion],
-  );
-  const summaryReq = useServerData<OpeningBalanceSummary>(
-    () => accountingApi.openingBalanceSummary(),
-    [refreshKey, localVersion],
+    { cacheKey: `accounting:receivables:v${refreshKey}:${localVersion}` },
   );
 
   useEffect(() => {
@@ -75,7 +72,7 @@ export const AccountsReceivableTab: React.FC<AccountsReceivableTabProps> = ({
   }, [payingItem]);
 
   const activeItems = useMemo(
-    () => (listReq.data ?? []).filter((r) => r.status !== 'BATAL'),
+    () => (listReq.data?.items ?? []).filter((r) => r.status !== 'BATAL'),
     [listReq.data],
   );
 
@@ -113,8 +110,8 @@ export const AccountsReceivableTab: React.FC<AccountsReceivableTabProps> = ({
   const totalOutstanding = activeItems.reduce((s, r) => s + r.remaining_amount, 0);
   const unpaidCount = activeItems.filter((r) => r.status !== 'LUNAS').length;
   const overdueCount = activeItems.filter((r) => r.status !== 'LUNAS' && !!r.due_date && r.due_date < todayStr).length;
-  const arLedger = summaryReq.data?.subledgers.receivables.ledger_balance ?? totalOutstanding;
-  const arDiff = summaryReq.data?.subledgers.receivables.difference ?? 0;
+  const arLedger = listReq.data?.meta?.ledger_balance ?? totalOutstanding;
+  const arDiff = listReq.data?.meta?.difference ?? 0;
 
   const toggleExpand = (id: number) =>
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));

@@ -65,7 +65,11 @@ const DailyCashTab: React.FC<{ ledgerVersion: number }> = ({ ledgerVersion }) =>
   const [saleSearch, setSaleSearch] = useState('');
   const [saleStatusFilter, setSaleStatusFilter] = useState<'ALL' | 'LUNAS' | 'VOID'>('ALL');
   const [saleMethodFilter, setSaleMethodFilter] = useState<string>('ALL');
-  const report = useServerData(() => reportsApi.dailyCash(date), [date, ledgerVersion]);
+  const report = useServerData(
+    () => reportsApi.dailyCash(date),
+    [date, ledgerVersion],
+    { cacheKey: `reports:daily-cash:${date}:v${ledgerVersion}` },
+  );
   const r = report.data;
   // HPP per nota hanya dikirim server untuk lingkup toko; lingkup kasir menerima null.
   const showHpp = r?.scope === 'all';
@@ -322,7 +326,11 @@ const DailyRecapTab: React.FC<{ ledgerVersion: number }> = ({ ledgerVersion }) =
   const today = localDate();
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
-  const recap = useServerData(() => reportsApi.dailyRecap(from, to), [from, to, ledgerVersion]);
+  const recap = useServerData(
+    () => reportsApi.dailyRecap(from, to),
+    [from, to, ledgerVersion],
+    { cacheKey: `reports:daily-recap:${from}:${to}:v${ledgerVersion}` },
+  );
   const r = recap.data;
   const reversedRows = useMemo(() => (r ? [...r.rows].reverse() : []), [r]);
   const recapPagination = usePagination(reversedRows, 15, [from, to]);

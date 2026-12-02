@@ -85,6 +85,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({ refreshKey = 0, onOpenMa
         })
         .then(mapJournalPage),
     [range.start_date, range.end_date, groupId, search, page, refreshKey],
+    { cacheKey: `accounting:journals:${range.start_date ?? ''}:${range.end_date}:${groupId}:${search}:${page}:v${refreshKey}` },
   );
 
   const changePeriod = (value: PeriodSelection) => {

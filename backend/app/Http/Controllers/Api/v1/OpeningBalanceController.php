@@ -348,12 +348,32 @@ class OpeningBalanceController extends Controller
         ], 201);
     }
 
-    /** Daftar saldo awal piutang pelanggan (Buku Pembantu Piutang). */
+    /** Daftar saldo awal piutang pelanggan (Buku Pembantu Piutang) beserta rekonsiliasi saldo buku 1-103. */
     public function listReceivables(): JsonResponse
     {
-        $rows = $this->subledgers->listReceivables()->map(fn ($r) => $r->toApiArray())->values();
+        $receivables = $this->subledgers->listReceivables();
+        $rows = $receivables->map(fn ($r) => $r->toApiArray())->values();
 
-        return response()->json(['success' => true, 'data' => $rows]);
+        $active = $receivables->where('status', '!=', 'BATAL');
+        $subledgerOutstanding = round((float) $active->sum('total_amount') - (float) $active->sum('paid_amount'), 2);
+        $ledgerBalance = round((float) DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->join('accounts as a', 'a.id', '=', 'i.account_id')
+            ->where('e.status', 'POSTED')
+            ->where('e.entry_date', '<=', now()->toDateString())
+            ->where('a.account_code', OpeningSubledgerService::RECEIVABLE_ACCOUNT)
+            ->selectRaw('COALESCE(SUM(i.debit - i.credit), 0) as balance')
+            ->value('balance'), 2);
+
+        return response()->json([
+            'success' => true,
+            'data' => $rows,
+            'meta' => [
+                'ledger_balance' => $ledgerBalance,
+                'subledger_outstanding' => $subledgerOutstanding,
+                'difference' => round($subledgerOutstanding - $ledgerBalance, 2),
+            ],
+        ]);
     }
 
     /** Input saldo awal piutang pelanggan (Dr 1-103 / Cr 3-101). */

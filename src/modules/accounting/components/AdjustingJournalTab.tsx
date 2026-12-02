@@ -47,6 +47,7 @@ export const AdjustingJournalTab: React.FC<AdjustingJournalTabProps> = ({
         })
         .then(mapJournalPage),
     [range.start_date, range.end_date, refreshKey],
+    { cacheKey: `accounting:adjusting-journals:${range.start_date ?? ''}:${range.end_date}:v${refreshKey}` },
   );
 
   const journals = data?.journals ?? [];

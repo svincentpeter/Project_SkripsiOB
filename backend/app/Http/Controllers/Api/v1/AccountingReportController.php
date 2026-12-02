@@ -98,6 +98,23 @@ class AccountingReportController extends Controller
         ]);
     }
 
+    /** Kartu Buku Besar banyak akun sekaligus (1 HTTP request untuk mode "Semua Akun Bersaldo"). */
+    public function generalLedgerBatch(Request $request, FinancialReportService $reports): JsonResponse
+    {
+        $data = $request->validate([
+            'account_codes' => 'required|string|max:600',
+            'start_date' => 'nullable|date_format:Y-m-d',
+            'end_date' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('start_date'), 'after_or_equal:start_date')],
+        ]);
+
+        $codes = array_values(array_unique(array_filter(array_map('trim', explode(',', $data['account_codes'])))));
+
+        return response()->json([
+            'success' => true,
+            'data' => $reports->generalLedgerBatch($codes, $data['start_date'] ?? null, $data['end_date'] ?? null),
+        ]);
+    }
+
     public function trialBalance(Request $request, FinancialReportService $reports): JsonResponse
     {
         $data = $request->validate([

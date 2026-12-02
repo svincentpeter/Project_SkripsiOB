@@ -44,7 +44,7 @@ interface HeaderNavbarProps {
   onNavigateFromNotification?: (target: string) => void;
   onOpenWireframeModal: () => void;
   onResetData: () => void;
-  currentTimeStr: string;
+  currentTimeStr?: string;
   backendStatus?: 'supabase' | 'connected' | 'offline' | 'checking';
   databaseName?: string;
   currentUser: UserSession;

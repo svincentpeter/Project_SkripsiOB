@@ -72,6 +72,7 @@ import { InventoryScreen, InventorySubView } from './modules/inventory';
 import { ExpensesScreen } from './modules/expenses';
 import { GeneralLedgerScreen, AccountingTabKey } from './modules/accounting';
 import { FinancialStatementsScreen } from './modules/accounting';
+import { clearServerDataCache } from './modules/accounting/hooks/useServerData';
 import { SettingsScreen } from './modules/settings';
 import { OwnerApprovalsScreen, OwnerApprovalTab } from './modules/owner/OwnerApprovalsScreen';
 import { ToastProvider, useDialog, useToast, AppNotification } from './shared/components';
@@ -176,6 +177,7 @@ function MainAppContent() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       if (!currentUser) return;
+      clearServerDataCache();
       setCurrentUser(null);
       setActiveScreen('dashboard');
       toast.warning('Sesi Berakhir', 'Sesi berakhir, silakan login kembali.');
@@ -293,30 +295,6 @@ function MainAppContent() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isEmptyState, setIsEmptyState] = useState<boolean>(false);
   const [showWireframeModal, setShowWireframeModal] = useState<boolean>(false);
-
-  // Live time string
-  const [timeString, setTimeString] = useState<string>('');
-
-  // Clock effect
-  useEffect(() => {
-    const updateTime = () => {
-      const now = new Date();
-      setTimeString(
-        new Intl.DateTimeFormat('id-ID', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }).format(now)
-      );
-    };
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
-  }, []);
 
   // 100% Dynamic Notifications derived directly from database records
   const notifications: AppNotification[] = React.useMemo(() => {
@@ -450,7 +428,7 @@ function MainAppContent() {
 
     if (allowed('expenses', 'accounting_hub', 'financial_reports', 'cash_session')) refreshCashBalances();
     if (allowed('inventory_view', 'accounting_hub', 'dashboard')) refreshPriceAudits();
-    if (allowed('cash_session_approve')) refreshPendingCashSessions();
+    // Pending cash sessions dimuat terpusat oleh efek interval 25 detik di bawah (hindari request ganda saat login).
 
     // Tahap 2: data riwayat & backoffice dimuat paralel di latar belakang agar tampilan langsung responsif
     Promise.all([
@@ -569,6 +547,7 @@ function MainAppContent() {
   const notifyLedgerChanged = (apiJournals: ApiJournal[]) => {
     if (canApproveShift) refreshPendingCashSessions();
     if (apiJournals.length === 0) return;
+    clearServerDataCache();
     setLedgerVersion((v) => v + 1);
     // Saldo kas/bank hanya dibaca peran yang diizinkan (sama seperti loadPosData).
     if (canReadCash) refreshCashBalances();
@@ -1087,6 +1066,7 @@ function MainAppContent() {
 
   const handleLogout = async () => {
     await authApi.logout();
+    clearServerDataCache();
     setCurrentUser(null);
     setActiveScreen('dashboard');
     toast.info('Sesi Ditutup', 'Anda telah keluar dari sistem Omah Ban Cabang 3.');
@@ -1141,7 +1121,6 @@ function MainAppContent() {
           cashierName={currentUser.name}
           cashInDrawer={canReadCash ? cashBalances['1-101'] : null}
           canUseCashSession={can('cash_session')}
-          timeString={timeString}
           currentUser={currentUser}
           canAccessBackoffice={isScreenPermitted('dashboard')}
           canAccessReceipts={isScreenPermitted('receipt')}
@@ -1217,7 +1196,6 @@ function MainAppContent() {
             }}
             onOpenWireframeModal={() => setShowWireframeModal(true)}
             onResetData={handleResetData}
-            currentTimeStr={timeString}
             backendStatus={backendStatus}
             databaseName={databaseName}
             currentUser={currentUser}

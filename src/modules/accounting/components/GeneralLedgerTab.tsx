@@ -78,8 +78,6 @@ export const GeneralLedgerTab: React.FC<GeneralLedgerTabProps> = ({
   const [accountSearch, setAccountSearch] = useState('');
   const [onlyWithBalance, setOnlyWithBalance] = useState(false);
   const [showOpeningDetail, setShowOpeningDetail] = useState(false);
-  const [allLedgers, setAllLedgers] = useState<LedgerAccountSummary[]>([]);
-  const [allLoading, setAllLoading] = useState(false);
   const range = resolvePeriod(period);
 
   useEffect(() => {
@@ -99,6 +97,7 @@ export const GeneralLedgerTab: React.FC<GeneralLedgerTabProps> = ({
         .trialBalance({ start_date: range.start_date, end_date: range.end_date })
         .then(mapTrialBalance),
     [range.start_date, range.end_date, refreshKey],
+    { cacheKey: `accounting:trial-balance:${range.start_date ?? ''}:${range.end_date}:v${refreshKey}` },
   );
 
   const { data, loading, error, reload } = useServerData(
@@ -107,6 +106,10 @@ export const GeneralLedgerTab: React.FC<GeneralLedgerTabProps> = ({
         .generalLedger({ account_code: accountCode, start_date: range.start_date, end_date: range.end_date })
         .then(mapLedger),
     [accountCode, range.start_date, range.end_date, refreshKey],
+    {
+      enabled: viewMode === 'single',
+      cacheKey: `accounting:general-ledger:${accountCode}:${range.start_date ?? ''}:${range.end_date}:v${refreshKey}`,
+    },
   );
 
   const sidebarAccounts = useMemo(() => {
@@ -161,31 +164,26 @@ export const GeneralLedgerTab: React.FC<GeneralLedgerTabProps> = ({
       .map((r) => r.account_code);
   }, [summaryTb.data]);
 
-  useEffect(() => {
-    if (viewMode !== 'all-active') return;
-    if (activeAccountCodes.length === 0) {
-      setAllLedgers([]);
-      return;
-    }
-    let cancelled = false;
-    setAllLoading(true);
-    Promise.all(
-      activeAccountCodes.map((code) =>
-        accountingApi
-          .generalLedger({ account_code: code, start_date: range.start_date, end_date: range.end_date })
-          .then(mapLedger),
-      ),
-    )
-      .then((res) => {
-        if (!cancelled) setAllLedgers(res);
-      })
-      .finally(() => {
-        if (!cancelled) setAllLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [viewMode, activeAccountCodes, range.start_date, range.end_date, refreshKey]);
+  const activeCodesKey = activeAccountCodes.join(',');
+  const allLedgersReq = useServerData<LedgerAccountSummary[]>(
+    () =>
+      accountingApi
+        .generalLedgerBatch({
+          account_codes: activeAccountCodes,
+          start_date: range.start_date,
+          end_date: range.end_date,
+        })
+        .then((rows) => rows.map(mapLedger)),
+    [viewMode, activeCodesKey, range.start_date, range.end_date, refreshKey],
+    {
+      enabled: viewMode === 'all-active' && activeAccountCodes.length > 0,
+      cacheKey: activeCodesKey
+        ? `accounting:general-ledger-batch:${activeCodesKey}:${range.start_date ?? ''}:${range.end_date}:v${refreshKey}`
+        : undefined,
+    },
+  );
+  const allLedgers = activeAccountCodes.length > 0 ? allLedgersReq.data ?? [] : [];
+  const allLoading = activeAccountCodes.length > 0 && allLedgersReq.loading && !allLedgersReq.data;
 
   const filteredTransactions = useMemo(() => {
     if (!data) return [];

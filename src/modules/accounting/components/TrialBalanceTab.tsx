@@ -41,6 +41,7 @@ export const TrialBalanceTab: React.FC<TrialBalanceTabProps> = ({
         .trialBalance({ start_date: range.start_date, end_date: range.end_date })
         .then(mapTrialBalance),
     [range.start_date, range.end_date, refreshKey],
+    { cacheKey: `accounting:trial-balance:${range.start_date ?? ''}:${range.end_date}:v${refreshKey}` },
   );
 
   const isFiltered = searchQuery.trim() !== '' || typeFilter !== 'ALL';

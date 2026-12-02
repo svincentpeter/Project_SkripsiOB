@@ -41,16 +41,32 @@ export const SakEmkmReportTab: React.FC<SakEmkmReportTabProps> = ({ refreshKey =
   const [tab, setTab] = useState<ReportTab>('income');
   const [period, setPeriod] = useState<PeriodSelection>({ kind: 'month', month: currentMonth() });
   const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [wantCalkPackage, setWantCalkPackage] = useState(false);
   const range = resolvePeriod(period);
   const query = { start_date: range.start_date, end_date: range.end_date };
 
-  const statements = useServerData(() => accountingApi.financialStatements(query), [query.start_date, query.end_date, refreshKey]);
-  const cashFlow = useServerData(() => accountingApi.cashFlow(query), [query.start_date, query.end_date, refreshKey]);
+  const statements = useServerData(
+    () => accountingApi.financialStatements(query),
+    [query.start_date, query.end_date, refreshKey],
+    { cacheKey: `accounting:financial-statements:${query.start_date ?? ''}:${query.end_date}:v${refreshKey}` },
+  );
+  const cashFlow = useServerData(
+    () => accountingApi.cashFlow(query),
+    [query.start_date, query.end_date, refreshKey],
+    { cacheKey: `accounting:cash-flow:${query.start_date ?? ''}:${query.end_date}:v${refreshKey}` },
+  );
   const fs = statements.data;
   const cf = cashFlow.data;
-  // CALK disusun per bulan: bulan dari tanggal akhir periode yang dipilih.
+  // CALK dimuat sesuai kebutuhan (lazy-load saat tab CALK dibuka atau tombol Paket SAK EMKM diklik).
   const calkPeriod = range.end_date.slice(0, 7);
-  const calk = useServerData(() => sakEmkmApi.calk(calkPeriod), [calkPeriod, refreshKey]);
+  const calk = useServerData(
+    () => sakEmkmApi.calk(calkPeriod),
+    [calkPeriod, refreshKey],
+    {
+      enabled: tab === 'calk' || wantCalkPackage,
+      cacheKey: `accounting:calk:${calkPeriod}:v${refreshKey}`,
+    },
+  );
   const active: { data: unknown; loading: boolean; error: string | null; reload: () => void } =
     tab === 'cashflow' ? cashFlow : tab === 'calk' ? calk : statements;
   const ctx = { periodLabel: range.label, startDate: range.start_date, endDate: range.end_date };
@@ -116,6 +132,16 @@ export const SakEmkmReportTab: React.FC<SakEmkmReportTabProps> = ({ refreshKey =
               ctx={ctx}
               label="Paket SAK EMKM"
             />
+          )}
+          {fs && cf && !calk.data && (
+            <button
+              type="button"
+              disabled={calk.loading}
+              onClick={() => setWantCalkPackage(true)}
+              className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl cursor-pointer disabled:opacity-50"
+            >
+              {calk.loading ? 'Menyiapkan Paket...' : 'Paket SAK EMKM'}
+            </button>
           )}
           {fs && (
             <button type="button" onClick={() => setIsPrintOpen(true)}

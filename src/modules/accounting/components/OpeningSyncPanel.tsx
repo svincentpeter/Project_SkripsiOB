@@ -127,10 +127,12 @@ export const OpeningSyncPanel: React.FC<OpeningSyncPanelProps> = ({
   const wsReq = useServerData<OpeningWorkspaceData>(
     () => accountingApi.getOpeningWorkspace(),
     [refreshKey, localVer],
+    { cacheKey: `accounting:opening-workspace:v${refreshKey}:${localVer}` },
   );
   const custReq = useServerData<CustomerItem[]>(
     () => accountingApi.listCustomers(),
     [refreshKey, localVer],
+    { cacheKey: `accounting:customers:v${refreshKey}:${localVer}` },
   );
 
   const ws = wsReq.data;
