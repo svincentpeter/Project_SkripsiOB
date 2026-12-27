@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowLeft, Clock, HelpCircle, LogOut, Receipt, Search, Users, X } from 'lucide-react';
 import { UserSession } from '../../../shared/types';
-import { CashShiftControl } from './CashShiftControl';
+import { CashShiftControl, CashShiftStatus } from './CashShiftControl';
 import logoOmahBan from '../../../assets/brand/logo-omah-ban.png';
 
 interface PosHeaderProps {
@@ -14,6 +14,8 @@ interface PosHeaderProps {
   onOpenParkedDrawer: () => void;
   cashInDrawer: number | null;
   canUseCashSession: boolean;
+  shiftModalTrigger?: number;
+  onShiftStatusChange?: (status: CashShiftStatus) => void;
   canAccessReceipts: boolean;
   onNavigateToReceipts?: () => void;
   canAccessReceivables?: boolean;
@@ -34,6 +36,8 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
   onOpenParkedDrawer,
   cashInDrawer,
   canUseCashSession,
+  shiftModalTrigger,
+  onShiftStatusChange,
   canAccessReceipts,
   onNavigateToReceipts,
   canAccessReceivables = false,
@@ -80,7 +84,7 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Cari ban, ukuran (185/65), ring, merek, atau jasa..."
+          placeholder="Cari ukuran (185/65/14, 31x10.5), merk, motif, tahun, atau jasa..."
           aria-label="Cari produk atau layanan jasa"
           className="w-full h-9 bg-slate-100/80 border border-slate-200 focus:bg-white rounded-lg pl-9 pr-14 text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-[background-color,border-color] duration-150"
         />
@@ -105,7 +109,12 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
 
       {/* Kanan: Kontrol Operasional Shift, Antrian, Struk, Profil & Keluar */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <CashShiftControl cashInDrawer={cashInDrawer} enabled={canUseCashSession} />
+        <CashShiftControl
+          cashInDrawer={cashInDrawer}
+          enabled={canUseCashSession}
+          openModalTrigger={shiftModalTrigger}
+          onShiftStatusChange={onShiftStatusChange}
+        />
 
         <button
           type="button"

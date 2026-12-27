@@ -721,7 +721,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <label className="block">
-                      <span className="text-[11px] font-bold text-slate-600 block mb-0.5">Nama Pelanggan *</span>
+                      <span className="text-[11px] font-bold text-slate-600 block mb-0.5">
+                        Nama Pelanggan <span className="text-rose-600">*</span>
+                      </span>
                       <input
                         type="text"
                         value={creditCustomerName}

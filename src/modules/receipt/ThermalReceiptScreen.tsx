@@ -1287,7 +1287,7 @@ export const ThermalReceiptScreen: React.FC<ThermalReceiptScreenProps> = ({
             {/* Input Alasan Void */}
             <div className="space-y-1">
               <label className="block text-xs font-bold text-slate-800">
-                Alasan Pembatalan Transaksi <span className="text-red-500">*</span>
+                Alasan Pembatalan Transaksi <span className="text-rose-600">*</span>
               </label>
               <textarea
                 value={voidReason}

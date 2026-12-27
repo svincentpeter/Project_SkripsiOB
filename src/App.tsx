@@ -1141,6 +1141,7 @@ function MainAppContent() {
           isEmptyState={isEmptyState}
           storeSettings={storeSettings}
           categories={productCategories}
+          serviceCategories={serviceCategories}
         />
       ) : (
         <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col font-['Plus_Jakarta_Sans',sans-serif] overflow-x-hidden">

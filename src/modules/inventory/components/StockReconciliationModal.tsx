@@ -1160,7 +1160,7 @@ export const StockReconciliationModal: React.FC<StockReconciliationModalProps> =
             {/* Reason Textarea */}
             <div className="space-y-1 text-xs">
               <label className="font-bold text-slate-700 block">
-                Alasan / Keterangan Perubahan <span className="text-rose-500">*</span>
+                Alasan / Keterangan Perubahan <span className="text-rose-600">*</span>
               </label>
               <textarea
                 rows={2}

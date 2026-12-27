@@ -1404,7 +1404,9 @@ export const OpeningBalanceTab: React.FC<OpeningBalanceTabProps> = ({
             </h5>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="block">
-                <span className="block font-bold text-slate-700 mb-1">Nama Pelanggan *</span>
+                <span className="block font-bold text-slate-700 mb-1">
+                  Nama Pelanggan <span className="text-rose-600">*</span>
+                </span>
                 <input
                   type="text"
                   required
@@ -1445,7 +1447,9 @@ export const OpeningBalanceTab: React.FC<OpeningBalanceTabProps> = ({
                 />
               </label>
               <label className="block">
-                <span className="block font-bold text-slate-700 mb-1">Nominal Piutang (Rp) *</span>
+                <span className="block font-bold text-slate-700 mb-1">
+                  Nominal Piutang (Rp) <span className="text-rose-600">*</span>
+                </span>
                 <MoneyInput value={recAmount} onChange={setRecAmount} className={`${inputCls} text-right font-mono tabular-nums`} />
               </label>
               <label className="block">

@@ -585,8 +585,10 @@ export const CartLineEditModal: React.FC<CartLineEditModalProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <label htmlFor="edit-override-reason" className="text-xs font-bold text-amber-900">
                           {isZeroCatalogPrice
-                            ? 'Alasan Penentuan Harga Awal Kasir (Wajib, masuk Audit Log Owner)'
-                            : `Alasan Perubahan Harga dari ${formatRupiah(standardPrice)} (Wajib, masuk Audit Log Owner)`}
+                            ? 'Alasan Penentuan Harga Awal Kasir'
+                            : `Alasan Perubahan Harga dari ${formatRupiah(standardPrice)}`}{' '}
+                          <span className="text-rose-600">*</span>{' '}
+                          <span className="text-amber-800/80 font-normal">(masuk Audit Log Owner)</span>
                         </label>
                         <span className="text-[11px] font-semibold text-amber-800">
                           {cashierName} ({userRole})

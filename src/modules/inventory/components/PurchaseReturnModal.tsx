@@ -250,7 +250,7 @@ export const PurchaseReturnModal: React.FC<PurchaseReturnModalProps> = ({ isOpen
               </div>
             )}
             <label className="block text-[11px] font-bold text-slate-600">
-              Alasan <span className="text-red-500">*</span>
+              Alasan <span className="text-rose-600">*</span>
               <textarea
                 value={reason}
                 onChange={(e) => {

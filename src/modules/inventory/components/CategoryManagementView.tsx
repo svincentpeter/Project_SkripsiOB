@@ -432,7 +432,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nama Kategori <span className="text-rose-500">*</span>
+                  Nama Kategori <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="text"
@@ -446,7 +446,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Kode Kategori <span className="text-rose-500">*</span>
+                  Kode Kategori <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="text"

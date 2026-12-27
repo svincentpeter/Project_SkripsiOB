@@ -144,6 +144,12 @@ const renderCategoryIcon = (categoryCode: string) => {
   return <Disc className="w-3.5 h-3.5 shrink-0" />;
 };
 
+export interface ServiceCategoryFilterOption {
+  code: string;
+  label: string;
+  count: number;
+}
+
 interface PosCatalogToolbarProps {
   availableCategories: ProductCategory[];
   catalogTab: string;
@@ -159,7 +165,7 @@ interface PosCatalogToolbarProps {
   onSelectBrand: (brand: string) => void;
   stockFilter: 'ALL' | 'AVAILABLE' | 'LOW' | 'OUT';
   onSelectStockFilter: (filter: 'ALL' | 'AVAILABLE' | 'LOW' | 'OUT') => void;
-  availableServiceCategories: string[];
+  availableServiceCategories: ServiceCategoryFilterOption[];
   selectedServiceCategory: string;
   onSelectServiceCategory: (category: string) => void;
   hasActiveFilter: boolean;
@@ -298,20 +304,30 @@ export const PosCatalogToolbar: React.FC<PosCatalogToolbarProps> = ({
                 >
                   Semua
                 </button>
-                {availableServiceCategories.map((sc) => (
-                  <button
-                    key={sc}
-                    type="button"
-                    onClick={() => onSelectServiceCategory(selectedServiceCategory === sc ? 'ALL' : sc)}
-                    className={`h-7 px-2.5 rounded-md text-xs font-semibold shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                      selectedServiceCategory === sc
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {sc.replace(/_/g, ' ')}
-                  </button>
-                ))}
+                {availableServiceCategories.map((sc) => {
+                  const isActive = selectedServiceCategory === sc.code;
+                  return (
+                    <button
+                      key={sc.code}
+                      type="button"
+                      onClick={() => onSelectServiceCategory(isActive ? 'ALL' : sc.code)}
+                      className={`h-7 px-2.5 rounded-md text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        isActive
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{sc.label}</span>
+                      <span
+                        className={`text-[10px] tabular-nums ${
+                          isActive ? 'text-white/80' : 'text-slate-400'
+                        }`}
+                      >
+                        {sc.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex items-center gap-2 shrink-0">

@@ -226,7 +226,9 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
               </p>
 
               <div>
-                <label className="text-rose-900 font-bold block mb-1">Alasan Pembatalan (Wajib):</label>
+                <label className="text-rose-900 font-bold block mb-1">
+                  Alasan Pembatalan <span className="text-rose-600">*</span>
+                </label>
                 <input
                   type="text"
                   value={voidReason}

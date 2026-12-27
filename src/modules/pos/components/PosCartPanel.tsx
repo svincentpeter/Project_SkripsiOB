@@ -252,7 +252,14 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
             const cartSubSpec =
               item.item_type === 'SERVICE'
                 ? item.service?.service_code
-                : [item.product?.product_code, item.product?.product_size].filter(Boolean).join(' · ');
+                : [
+                    item.product?.product_size,
+                    item.product?.motif && item.product.motif !== '-' ? item.product.motif : null,
+                    item.product?.product_year ? String(item.product.product_year) : null,
+                    item.product?.product_code,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
 
             const stockAvailable =
               item.item_type === 'PRODUCT' ? item.product.stock || item.product.product_quantity || 0 : null;

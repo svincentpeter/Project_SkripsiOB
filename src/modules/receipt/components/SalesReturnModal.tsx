@@ -121,7 +121,7 @@ export const SalesReturnModal: React.FC<SalesReturnModalProps> = ({ transaction,
 
         <div className="space-y-1">
           <label htmlFor="sales-return-reason" className="block text-xs font-bold text-slate-800">
-            Alasan Retur <span className="text-red-500">*</span>
+            Alasan Retur <span className="text-rose-600">*</span>
           </label>
           <textarea
             id="sales-return-reason"

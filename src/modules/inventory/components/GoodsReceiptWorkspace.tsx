@@ -930,7 +930,7 @@ export const GoodsReceiptWorkspace: React.FC<GoodsReceiptWorkspaceProps> = ({
             <div className="space-y-2.5">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Distributor / Supplier <span className="text-rose-500">*</span>
+                  Distributor / Supplier <span className="text-rose-600">*</span>
                 </label>
                 {activeSuppliers.length > 0 ? (
                   <select

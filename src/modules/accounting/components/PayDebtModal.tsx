@@ -116,7 +116,9 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 uppercase mb-1">Tanggal Bayar *</label>
+              <label className="block font-bold text-slate-700 uppercase mb-1">
+                Tanggal Bayar <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="date"
                 value={paymentDate}
@@ -129,7 +131,9 @@ export const PayDebtModal: React.FC<PayDebtModalProps> = ({
 
             <div>
               <div className="flex justify-between items-center mb-1">
-                <label className="font-bold text-slate-700 uppercase">Nominal Bayar (Rp) *</label>
+                <label className="font-bold text-slate-700 uppercase">
+                  Nominal Bayar (Rp) <span className="text-rose-600">*</span>
+                </label>
                 <button
                   type="button"
                   onClick={handlePayFull}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
-import { Clock, LogOut, Package, RotateCcw, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, Clock, LogOut, Package, RotateCcw, ShoppingCart } from 'lucide-react';
 import {
   CartItem,
   ParkedTransaction,
@@ -7,12 +7,14 @@ import {
   PosTransaction,
   ProductCategory,
   ProductItem,
+  ServiceCategoryItem,
   ServiceMasterItem,
   StoreSettings,
   UserSession,
 } from '../../shared/types';
 import { formatRupiah } from '../../shared/utils/formatters';
 import { collectUniqueRings, normalizeRingCode } from '../../shared/utils/ringFormat';
+import { matchesProductQuery, productTokens } from '../../shared/utils/productMatcher';
 import { TablePagination, useDialog, usePagination, useToast } from '../../shared/components';
 import {
   CheckoutPayload,
@@ -28,6 +30,7 @@ import {
 } from '../../services/posService';
 import {
   CartLineEditModal,
+  CashShiftStatus,
   CheckoutModal,
   ManualItemForm,
   ParkedOrdersDrawer,
@@ -35,11 +38,12 @@ import {
   PosCatalogToolbar,
   PosHeader,
   PosProductCard,
-  PosServiceCard,
+  PosServiceCatalog,
   PosSuccessModal,
   ReceiptPreviewModal,
   getShortCategoryName,
 } from './components';
+import { groupServicesByCategory, resolveServiceCategoryMeta, sortServiceCategoryGroups } from './components/serviceGrouping';
 import { localDate } from '../../services/accountingPeriod';
 import {
   CASHIER_INITIAL_PRICE_REASONS,
@@ -52,6 +56,7 @@ export { getShortCategoryName };
 interface PosScreenProps {
   products: ProductItem[];
   services?: ServiceMasterItem[];
+  serviceCategories?: ServiceCategoryItem[];
   parkedOrders?: ParkedTransaction[];
   cart: CartItem[];
   setCart: React.Dispatch<React.SetStateAction<CartItem[]>>;
@@ -89,6 +94,7 @@ const defaultCategories: ProductCategory[] = [
 export const PosScreen: React.FC<PosScreenProps> = ({
   products,
   services = [],
+  serviceCategories = [],
   parkedOrders = [],
   cart,
   setCart,
@@ -144,6 +150,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   const [previewReceiptTx, setPreviewReceiptTx] = useState<PosTransaction | null>(null);
   const [showCheckoutModal, setShowCheckoutModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [shiftStatus, setShiftStatus] = useState<CashShiftStatus>({
+    loaded: false,
+    isOpen: true,
+    bookBalance: 0,
+  });
+  const [shiftModalTrigger, setShiftModalTrigger] = useState(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -184,13 +196,24 @@ export const PosScreen: React.FC<PosScreenProps> = ({
     return { productQtyInCart: prodMap, serviceQtyInCart: srvMap };
   }, [cart]);
 
+  const activeServices = useMemo(
+    () => services.filter((s) => s.is_active !== false),
+    [services],
+  );
+
   const availableServiceCategories = useMemo(() => {
-    const cats = new Set<string>();
-    services.forEach((s) => {
-      if (s.is_active !== false && s.category) cats.add(s.category);
-    });
-    return Array.from(cats).sort();
-  }, [services]);
+    const counts = new Map<string, { code: string; label: string; count: number }>();
+    for (const s of activeServices) {
+      const meta = resolveServiceCategoryMeta(s.category, serviceCategories);
+      const entry = counts.get(meta.code);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        counts.set(meta.code, { code: meta.code, label: meta.label, count: 1 });
+      }
+    }
+    return sortServiceCategoryGroups(Array.from(counts.values()));
+  }, [activeServices, serviceCategories]);
 
   const availableRings = useMemo(() => {
     const rawRings: Array<string | undefined> = [];
@@ -220,10 +243,18 @@ export const PosScreen: React.FC<PosScreenProps> = ({
     return Array.from(brands).sort();
   }, [products, catalogTab]);
 
+  const productSearchIndex = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const p of products) {
+      map.set(String(p.id), productTokens(p));
+    }
+    return map;
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     if (isEmptyState || catalogTab === 'SERVICES' || catalogTab === 'MANUAL') return [];
     const tabCode = catalogTab.toUpperCase().trim();
-    const q = deferredSearchQuery.toLowerCase().trim();
+    const q = deferredSearchQuery.trim();
 
     return products.filter((prod) => {
       if (prod.is_active === false) return false;
@@ -232,16 +263,8 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         tabCode === 'ALL' || pCat === tabCode || (prod.category_id && String(prod.category_id) === catalogTab);
       if (!matchesCategory) return false;
 
-      if (q) {
-        const matchesQuery =
-          (prod.name && prod.name.toLowerCase().includes(q)) ||
-          (prod.product_name && prod.product_name.toLowerCase().includes(q)) ||
-          (prod.brand && prod.brand.toLowerCase().includes(q)) ||
-          (prod.motif && prod.motif.toLowerCase().includes(q)) ||
-          (prod.product_size && prod.product_size.toLowerCase().includes(q)) ||
-          (prod.pcd && prod.pcd.toLowerCase().includes(q)) ||
-          (prod.product_code && prod.product_code.toLowerCase().includes(q));
-        if (!matchesQuery) return false;
+      if (q && !matchesProductQuery(prod, q, productSearchIndex.get(String(prod.id)))) {
+        return false;
       }
 
       if (selectedRing !== 'ALL' && normalizeRingCode(prod.ring) !== selectedRing) return false;
@@ -255,7 +278,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
 
       return true;
     });
-  }, [isEmptyState, catalogTab, products, deferredSearchQuery, selectedRing, selectedBrand, stockFilter]);
+  }, [isEmptyState, catalogTab, products, productSearchIndex, deferredSearchQuery, selectedRing, selectedBrand, stockFilter]);
 
   const posProductPagination = usePagination(filteredProducts, 24, [
     catalogTab,
@@ -270,23 +293,24 @@ export const PosScreen: React.FC<PosScreenProps> = ({
     const q = deferredSearchQuery.toLowerCase().trim();
     const selCat = selectedServiceCategory.toUpperCase();
 
-    return services.filter((srv) => {
-      if (srv.is_active === false) return false;
-      if (selectedServiceCategory !== 'ALL' && srv.category.toUpperCase() !== selCat) return false;
+    return activeServices.filter((srv) => {
+      const meta = resolveServiceCategoryMeta(srv.category, serviceCategories);
+      if (selectedServiceCategory !== 'ALL' && meta.code !== selCat) return false;
       if (!q) return true;
       return (
         srv.service_name.toLowerCase().includes(q) ||
         srv.service_code.toLowerCase().includes(q) ||
-        srv.category.toLowerCase().includes(q)
+        srv.category.toLowerCase().includes(q) ||
+        meta.label.toLowerCase().includes(q) ||
+        (srv.description ? srv.description.toLowerCase().includes(q) : false)
       );
     });
-  }, [isEmptyState, catalogTab, services, selectedServiceCategory, deferredSearchQuery]);
+  }, [isEmptyState, catalogTab, activeServices, serviceCategories, selectedServiceCategory, deferredSearchQuery]);
 
-  const posServicePagination = usePagination(filteredServices, 24, [
-    catalogTab,
-    selectedServiceCategory,
-    deferredSearchQuery,
-  ]);
+  const groupedServices = useMemo(
+    () => groupServicesByCategory(filteredServices, serviceCategories),
+    [filteredServices, serviceCategories],
+  );
 
   const totals = calculateCartTotals(cart, manualDiscount);
   const netPayable = totals.grandTotal;
@@ -664,6 +688,8 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         onOpenParkedDrawer={() => setShowParkedDrawer(true)}
         cashInDrawer={cashInDrawer}
         canUseCashSession={canUseCashSession}
+        shiftModalTrigger={shiftModalTrigger}
+        onShiftStatusChange={setShiftStatus}
         canAccessReceipts={canAccessReceipts}
         onNavigateToReceipts={onNavigateToReceipts}
         canAccessReceivables={canAccessReceivables}
@@ -673,6 +699,28 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         currentUser={currentUser}
         onRequestLogout={onLogout ? () => setShowLogoutConfirm(true) : undefined}
       />
+
+      {/* Pengingat halus bila shift kasir belum dibuka (hilang otomatis begitu shift aktif) */}
+      {canUseCashSession && shiftStatus.loaded && !shiftStatus.isOpen && (
+        <div
+          role="status"
+          className="px-3 sm:px-4 py-1.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900 shrink-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span className="truncate">
+              <strong>Shift kasir belum dibuka.</strong> Pembayaran tunai memerlukan shift aktif (non-tunai tetap bisa diproses).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShiftModalTrigger((n) => n + 1)}
+            className="h-7 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-1"
+          >
+            Buka Shift
+          </button>
+        </div>
+      )}
 
       {/* Mobile Tab Switcher (hanya layar < lg) */}
       <div className="lg:hidden flex items-center justify-between p-2 bg-slate-100 border-b border-slate-200 shrink-0 gap-2">
@@ -721,7 +769,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
             onSelectTab={handleSelectTab}
             activeProductsCount={activeProductsCount}
             getCategoryProductCount={getCategoryProductCount}
-            servicesCount={services.length}
+            servicesCount={activeServices.length}
             availableRings={availableRings}
             selectedRing={selectedRing}
             onSelectRing={setSelectedRing}
@@ -742,37 +790,36 @@ export const PosScreen: React.FC<PosScreenProps> = ({
             <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 custom-scrollbar">
               <ManualItemForm onAddToCart={handleAddToCartManual} />
             </div>
+          ) : catalogTab === 'SERVICES' ? (
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 custom-scrollbar">
+              <PosServiceCatalog
+                groups={groupedServices}
+                serviceQtyInCart={serviceQtyInCart}
+                onAdd={handleAddServiceToCart}
+                hasActiveFilter={hasActiveFilter}
+                onResetFilters={handleResetFilters}
+              />
+            </div>
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 custom-scrollbar">
               <div className="grid content-start auto-rows-max grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
-                {catalogTab !== 'SERVICES' &&
-                  posProductPagination.pageItems.map((p) => (
-                    <PosProductCard
-                      key={p.id}
-                      product={p}
-                      qtyInCart={productQtyInCart.get(String(p.id)) ?? 0}
-                      onAdd={handleAddToCart}
-                    />
-                  ))}
+                {posProductPagination.pageItems.map((p) => (
+                  <PosProductCard
+                    key={p.id}
+                    product={p}
+                    qtyInCart={productQtyInCart.get(String(p.id)) ?? 0}
+                    onAdd={handleAddToCart}
+                  />
+                ))}
 
-                {catalogTab === 'SERVICES' &&
-                  posServicePagination.pageItems.map((srv) => (
-                    <PosServiceCard
-                      key={srv.id}
-                      service={srv}
-                      qtyInCart={serviceQtyInCart.get(String(srv.id)) ?? 0}
-                      onAdd={handleAddServiceToCart}
-                    />
-                  ))}
-
-                {catalogTab !== 'SERVICES' && filteredProducts.length === 0 && (
+                {filteredProducts.length === 0 && (
                   <div className="col-span-full py-16 text-center text-slate-500 space-y-3">
                     <Package className="w-10 h-10 mx-auto text-slate-300 stroke-[1.5]" />
                     <div>
                       <p className="font-semibold text-slate-800 text-sm">Tidak ada produk yang cocok</p>
                       <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
                         {searchQuery
-                          ? `Tidak ditemukan produk untuk kata kunci "${searchQuery}" pada filter saat ini.`
+                          ? `Tidak ditemukan produk untuk "${searchQuery}". Coba cari ukuran (185/65/14, 31x10.5, 750-16), merk, motif, atau tahun (2026).`
                           : `Tidak ada produk tersedia untuk filter Ring (${selectedRing}), Merek, dan status stok yang dipilih.`}
                       </p>
                     </div>
@@ -788,31 +835,9 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                     )}
                   </div>
                 )}
-
-                {catalogTab === 'SERVICES' && filteredServices.length === 0 && (
-                  <div className="col-span-full py-16 text-center text-slate-500 space-y-3">
-                    <Package className="w-10 h-10 mx-auto text-slate-300 stroke-[1.5]" />
-                    <div>
-                      <p className="font-semibold text-slate-800 text-sm">Tidak ada layanan jasa ditemukan</p>
-                      <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                        Ubah kata kunci pencarian atau reset filter kategori jasa.
-                      </p>
-                    </div>
-                    {hasActiveFilter && (
-                      <button
-                        type="button"
-                        onClick={handleResetFilters}
-                        className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Reset Filter Jasa</span>
-                      </button>
-                    )}
-                  </div>
-                )}
               </div>
 
-              {catalogTab !== 'SERVICES' && filteredProducts.length > 0 && (
+              {filteredProducts.length > 0 && (
                 <div className="mt-4 bg-white border border-slate-200 rounded-xl px-3.5 pb-2.5">
                   <TablePagination
                     page={posProductPagination.page}
@@ -822,21 +847,6 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                     pageSizeOptions={[12, 24, 48, 96]}
                     onPageChange={posProductPagination.setPage}
                     onPageSizeChange={posProductPagination.setPageSize}
-                    compact
-                  />
-                </div>
-              )}
-
-              {catalogTab === 'SERVICES' && filteredServices.length > 0 && (
-                <div className="mt-4 bg-white border border-slate-200 rounded-xl px-3.5 pb-2.5">
-                  <TablePagination
-                    page={posServicePagination.page}
-                    pageSize={posServicePagination.pageSize}
-                    totalItems={filteredServices.length}
-                    itemLabel="layanan jasa"
-                    pageSizeOptions={[12, 24, 48]}
-                    onPageChange={posServicePagination.setPage}
-                    onPageSizeChange={posServicePagination.setPageSize}
                     compact
                   />
                 </div>

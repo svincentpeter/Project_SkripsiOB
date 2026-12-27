@@ -9,4 +9,5 @@ export * from './CashShiftControl';
 export * from './PosHeader';
 export * from './PosCatalogToolbar';
 export * from './PosProductCard';
+export * from './PosServiceCatalog';
 export * from './PosCartPanel';
