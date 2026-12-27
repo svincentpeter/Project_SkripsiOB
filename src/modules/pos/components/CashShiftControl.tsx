@@ -204,10 +204,10 @@ export const CashShiftControl: React.FC<CashShiftControlProps> = ({
       <button
         type="button"
         onClick={openModal}
-        className={`h-9 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${
+        className={`h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer mr-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
           session
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100'
-            : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+            ? 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+            : 'bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100'
         }`}
         title={session ? `Shift #${session.id} sedang aktif, klik untuk tutup shift` : 'Shift belum dibuka, klik untuk buka shift kasir'}
       >
@@ -215,7 +215,7 @@ export const CashShiftControl: React.FC<CashShiftControlProps> = ({
           className={`w-2 h-2 rounded-full shrink-0 ${session ? 'bg-emerald-600' : 'bg-amber-600'}`}
           aria-hidden="true"
         />
-        <span className="hidden md:inline text-xs">{session ? 'Shift Aktif' : 'Buka Shift'}</span>
+        <span className="hidden md:inline text-xs">{session ? 'Shift' : 'Buka Shift'}</span>
         {balance}
       </button>
 

@@ -23,16 +23,19 @@ export const PosProductCard: React.FC<PosProductCardProps> = ({ product, qtyInCa
   const ringLabel = product.ring ? formatRingLabel(product.ring) : null;
   const shortCat = getShortCategoryName(product.category || 'BAN_BARU', product.category || 'Ban');
   const displaySize = formatTireDisplaySize(product);
+  const sizeHasRing = Boolean(displaySize && (/r\s*\d+/i.test(displaySize) || /-\s*\d+(?:\.\d+)?$/.test(displaySize)));
   const hasMotif = Boolean(product.motif && product.motif.trim() && product.motif.trim() !== '-');
   const hasYear = Boolean(product.product_year && String(product.product_year).trim());
   const isOldYear = Boolean(product.is_old_stock);
   const isTire = pKind === 'BAN_BARU' || pKind === 'BAN_DALAM';
 
   const productName = product.product_name || product.name || '';
+  const plyMatch = isTire ? productName.match(/\b(\d{1,2}PR)\b/i) : null;
+  const plyLabel = plyMatch ? plyMatch[1].toUpperCase() : null;
   const motifLabel = hasMotif ? product.motif!.trim() : pKind === 'BAN_DALAM' ? product.valve_type || '-' : '-';
-  const yearLabel = hasYear ? `Th ${product.product_year}` : '-';
+  const yearLabel = hasYear ? `Th ${product.product_year}` : '';
   const cardTitle = isTire
-    ? [productName, displaySize, product.brand, hasMotif ? product.motif!.trim() : null, hasYear ? yearLabel : null]
+    ? [productName, displaySize, product.brand, hasMotif ? product.motif!.trim() : null, yearLabel || null]
         .filter(Boolean)
         .join(' · ')
     : productName;
@@ -54,27 +57,30 @@ export const PosProductCard: React.FC<PosProductCardProps> = ({ product, qtyInCa
       disabled={isOutOfStock}
       onClick={() => !isOutOfStock && onAdd(product)}
       title={cardTitle}
-      style={{ contentVisibility: 'auto', containIntrinsicSize: '132px' }}
-      className={`text-left w-full bg-white border rounded-xl p-2.5 flex flex-col justify-between min-h-[126px] transition-[border-color,box-shadow,transform,background-color] duration-150 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '108px' }}
+      className={`text-left w-full bg-white border rounded-xl px-3 py-2.5 flex flex-col justify-between min-h-[104px] transition-[border-color,box-shadow,transform,background-color] duration-150 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${
         isOutOfStock
           ? 'opacity-50 bg-slate-100/70 border-slate-200 cursor-not-allowed'
           : qtyInCart > 0
-          ? 'border-blue-600 ring-1 ring-blue-600/20 bg-blue-50/20 hover:shadow-sm cursor-pointer active:scale-[0.98]'
+          ? 'border-blue-600 ring-1 ring-blue-600/20 bg-blue-50/30 hover:shadow-xs cursor-pointer active:scale-[0.985]'
           : isLowStock
-          ? 'border-amber-300/90 hover:border-amber-500 hover:shadow-sm cursor-pointer active:scale-[0.98]'
-          : 'border-slate-200 hover:border-blue-500 hover:shadow-sm cursor-pointer active:scale-[0.98]'
+          ? 'border-amber-300/90 hover:border-amber-500 hover:shadow-xs cursor-pointer active:scale-[0.985]'
+          : 'border-slate-200/90 hover:border-blue-400 hover:shadow-xs cursor-pointer active:scale-[0.985]'
       }`}
     >
       <div className="w-full">
-        {/* Baris 1: Tag Ring + Kategori (plus penanda Stok Lama bila relevan) di kiri, Status Stok di kanan */}
+        {/* Baris 1: Meta tenang (tanpa pill hitam berulang bila Ring sudah ada di Ukuran) */}
         <div className="flex items-center justify-between gap-2 mb-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {ringLabel && (
+          <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-none">
+            {ringLabel && (!isTire || !sizeHasRing) && (
               <span className="px-1.5 py-0.5 rounded text-[10px] font-bold tracking-tight bg-slate-900 text-white tabular-nums shrink-0 leading-none">
                 {ringLabel}
               </span>
             )}
-            <span className="text-[11px] font-medium text-slate-600 truncate leading-none">{shortCat}</span>
+            <span className="font-medium text-slate-500 truncate">{shortCat}</span>
+            {plyLabel && (
+              <span className="font-semibold text-slate-600 tabular-nums shrink-0">· {plyLabel}</span>
+            )}
             {isOldYear && (
               <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 shrink-0 leading-none">
                 Lama
@@ -83,47 +89,44 @@ export const PosProductCard: React.FC<PosProductCardProps> = ({ product, qtyInCa
           </div>
 
           <span
-            className={`text-[10.5px] px-1.5 py-0.5 rounded tabular-nums shrink-0 leading-none ${
+            className={`text-[10.5px] tabular-nums shrink-0 leading-none ${
               isOutOfStock
-                ? 'bg-rose-50 text-rose-700 font-semibold'
+                ? 'px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold'
                 : isLowStock
-                ? 'bg-amber-50 text-amber-800 font-semibold border border-amber-200'
-                : 'bg-slate-100 text-slate-700 font-medium'
+                ? 'px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold'
+                : 'text-slate-500 font-medium'
             }`}
           >
             {isOutOfStock ? 'Habis' : isLowStock ? `Sisa ${stockQty}` : `Stok ${stockQty}`}
           </span>
         </div>
 
-        {/* Baris 2–4: Khusus Ban — kode warna berbeda untuk Ukuran, Merk, Motif, dan Tahun */}
+        {/* Baris 2–3: Khusus Ban — tanpa pengulangan nama katalog, tenang & langsung terbaca */}
         {isTire ? (
           <div className="space-y-0.5">
-            <div className="flex items-baseline gap-1.5 min-w-0 leading-tight">
-              <span className="text-[13px] font-bold text-blue-700 group-hover:text-blue-800 tabular-nums shrink-0">
+            <div className="flex items-baseline gap-1.5 min-w-0 leading-snug">
+              <span className="text-[14px] font-bold text-blue-700 group-hover:text-blue-800 tabular-nums shrink-0">
                 {displaySize || '-'}
               </span>
-              <span className="text-slate-300 text-xs select-none" aria-hidden="true">·</span>
-              <span className="text-[12.5px] font-bold text-slate-900 truncate">
+              <span className="text-[13px] font-semibold text-slate-900 truncate">
                 {product.brand || '-'}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2 min-w-0 leading-tight">
-              <span className="text-[11.5px] font-semibold text-teal-700 truncate">
+              <span className="text-[11.5px] font-medium text-teal-700 truncate">
                 {motifLabel}
               </span>
-              <span
-                className={`text-[11px] font-semibold tabular-nums shrink-0 ${
-                  isOldYear ? 'text-amber-800' : hasYear ? 'text-violet-700' : 'text-slate-500'
-                }`}
-              >
-                {yearLabel}
-              </span>
+              {yearLabel && (
+                <span
+                  className={`text-[11px] tabular-nums shrink-0 ${
+                    isOldYear ? 'font-semibold text-amber-800' : 'font-medium text-slate-500'
+                  }`}
+                >
+                  {yearLabel}
+                </span>
+              )}
             </div>
-
-            <h3 className="text-[11px] font-medium text-slate-600 truncate leading-tight pt-0.5">
-              {productName}
-            </h3>
           </div>
         ) : (
           <div>
@@ -131,37 +134,27 @@ export const PosProductCard: React.FC<PosProductCardProps> = ({ product, qtyInCa
               {productName}
             </h3>
             {fallbackSpecParts.length > 0 && (
-              <p className="text-[11px] text-slate-600 mt-0.5 truncate">{fallbackSpecParts.join(' · ')}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate">{fallbackSpecParts.join(' · ')}</p>
             )}
           </div>
         )}
       </div>
 
-      {/* Baris Footer: Harga tabular-nums & Status Keranjang / Tambah */}
-      <div className="w-full mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2">
+      {/* Baris Footer: Harga tenang tanpa border-t & tanpa kotak [+] berulang (badge xN hanya saat di keranjang) */}
+      <div className="w-full mt-2.5 flex items-center justify-between gap-2 min-h-[22px]">
         {price > 0 ? (
           <span className="text-[14px] font-bold text-emerald-700 tabular-nums tracking-tight leading-none">
             {formatRupiah(price)}
           </span>
         ) : (
-          <span className="text-[10.5px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded leading-none">
+          <span className="text-[10.5px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded leading-none">
             Atur Harga (+15%)
           </span>
         )}
 
-        {qtyInCart > 0 ? (
-          <span className="h-7 px-2 rounded-lg bg-blue-700 text-white text-xs font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+        {qtyInCart > 0 && (
+          <span className="h-[22px] px-2 rounded-md bg-blue-700 text-white text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0 leading-none">
             x{qtyInCart}
-          </span>
-        ) : (
-          <span
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors shrink-0 ${
-              isOutOfStock
-                ? 'bg-slate-200 text-slate-400'
-                : 'bg-slate-100 group-hover:bg-blue-700 text-slate-700 group-hover:text-white'
-            }`}
-          >
-            <Plus className="w-3.5 h-3.5" />
           </span>
         )}
       </div>
