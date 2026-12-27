@@ -56,6 +56,7 @@ class CheckoutService
             if ($notaDiscount > $subtotal) {
                 throw new PosRuleException('Diskon nota melebihi subtotal belanja.');
             }
+            CartLines::enforceNotaDiscount($lines, $notaDiscount, $user);
             $grandTotal = round($subtotal - $notaDiscount, 2);
 
             // Resolusi & validasi pelanggan untuk mode BON / DP (wajib nama pelanggan nyata untuk Buku Pembantu Piutang)
@@ -92,7 +93,9 @@ class CheckoutService
                         ]);
                     }
                 }
-                Account::where('account_code', PosAccounts::RECEIVABLE)->update(['is_active' => true]);
+                if (! Account::where('account_code', PosAccounts::RECEIVABLE)->value('is_active')) {
+                    Account::where('account_code', PosAccounts::RECEIVABLE)->update(['is_active' => true]);
+                }
             }
 
             $payments = $this->buildPayments($rawPayments, $grandTotal, $tag);
@@ -164,12 +167,17 @@ class CheckoutService
                 $payment['qris_transaction']?->update(['sale_payment_id' => $salePayment->id]);
             }
 
-            $journal = $this->postJournal($sale, $lines, $payments, $notaDiscount, $fifoCogs, $unpaidAmount);
-
-            // Daftarkan sisa tagihan BON / DP ke Buku Pembantu Piutang agar 1-103 selalu cocok 100% dan dapat dilunasi kasir.
+            // Ambil nomor PIU SEBELUM postJournal agar urutan kunci PIU → JRN sama dengan OpeningSubledgerService.
+            $recNumber = null;
             if ($unpaidAmount > 0 && in_array($tag, ['bon', 'dp'], true)) {
                 $prefix = $tag === 'bon' ? 'PIU-BON' : 'PIU-DP';
                 $recNumber = DocumentNumber::next(OpeningReceivable::class, 'receivable_number', $prefix, $date);
+            }
+
+            $journal = $this->postJournal($sale, $lines, $payments, $notaDiscount, $fifoCogs, $unpaidAmount);
+
+            // Daftarkan sisa tagihan BON / DP ke Buku Pembantu Piutang agar 1-103 selalu cocok 100% dan dapat dilunasi kasir.
+            if ($recNumber !== null) {
                 $recNote = $tag === 'bon'
                     ? "Faktur BON POS {$sale->reference}".($sale->notes ? " — {$sale->notes}" : '')
                     : "Sisa Faktur DP POS {$sale->reference} (Total Rp ".number_format($grandTotal, 0, ',', '.').', DP Rp '.number_format($paidTotal, 0, ',', '.').')'.($sale->notes ? " — {$sale->notes}" : '');

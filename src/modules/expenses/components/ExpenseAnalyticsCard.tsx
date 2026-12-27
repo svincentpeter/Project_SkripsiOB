@@ -54,7 +54,7 @@ export const ExpenseAnalyticsCard: React.FC<ExpenseAnalyticsCardProps> = ({ expe
       const budgetPercent = budget > 0 ? Math.round((amount / budget) * 100) : 0;
       return {
         category: cat,
-        code: EXPENSE_CATEGORY_CONFIG[cat]?.account_code || '6-xxxx',
+        code: EXPENSE_CATEGORY_CONFIG[cat]?.account_code || '6-xxx',
         accountName: EXPENSE_CATEGORY_CONFIG[cat]?.account_name || cat,
         amount,
         percent,

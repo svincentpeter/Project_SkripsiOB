@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Brand;
 use App\Models\JournalEntry;
 use App\Models\QrisTransaction;
 use App\Models\Sale;
@@ -424,5 +425,187 @@ class PosCheckoutTest extends TestCase
             ->assertJsonPath('data.items.0.product.product_name', $product->product_name)
             ->assertJsonPath('data.journals.0.reference_type', 'POS_SALE');
         $this->getJson('/api/v1/pos/transactions')->assertOk()->assertJsonPath('data.0.id', $id);
+    }
+
+    public function test_kasir_cannot_use_nota_discount_to_push_product_below_catalog_price(): void
+    {
+        // Katalog Rp 1.000.000, HPP Rp 600.000 (min +15% = Rp 690.000).
+        // Diskon nota Rp 100.000 membuat efektif Rp 900.000: masih di atas HPP+15%, tapi di bawah katalog untuk KASIR.
+        $product = $this->makeProduct(1000000, [[5, 600000, '2026-08-01']]);
+        $this->actingAsRole('KASIR');
+
+        $this->checkout([
+            'items' => [$this->productLine($product, 1)],
+            'discount_amount' => 100000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 900000]],
+        ])->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'Role Kasir') && str_contains($m, 'diskon nota') && str_contains($m, 'katalog'));
+
+        $this->assertSame(5, $product->fresh()->product_quantity);
+    }
+
+    public function test_owner_cannot_use_nota_discount_to_push_product_below_minimum_margin(): void
+    {
+        // Katalog Rp 1.000.000, HPP Rp 600.000 (min +15% = Rp 690.000).
+        // Diskon nota Rp 350.000 membuat efektif Rp 650.000 < Rp 690.000 -> ditolak bahkan untuk OWNER.
+        $product = $this->makeProduct(1000000, [[5, 600000, '2026-08-01']]);
+
+        $this->checkout([
+            'items' => [$this->productLine($product, 1)],
+            'discount_amount' => 350000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 650000]],
+        ])->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'Diskon nota') && str_contains($m, 'minimal 15%'));
+
+        // Multi-baris: produk 1.000.000 (HPP 800.000, min 920.000) + jasa 100.000 = subtotal 1.100.000.
+        // Diskon nota 110.000 (10%) -> porsi produk 100.000 -> efektif produk 900.000 < 920.000 -> ditolak.
+        $productB = $this->makeProduct(1000000, [[5, 800000, '2026-08-01']]);
+        $service = ServiceMaster::create([
+            'service_code' => 'JASA-'.uniqid(),
+            'service_name' => 'Balancing',
+            'category' => 'BALANCING',
+            'standard_price' => 100000,
+            'cost_price' => 0,
+            'is_active' => true,
+        ]);
+
+        $this->checkout([
+            'items' => [
+                $this->productLine($productB, 1),
+                ['type' => 'SERVICE', 'service_id' => $service->id, 'name' => 'Balancing', 'quantity' => 1, 'unit_price' => 100000],
+            ],
+            'discount_amount' => 110000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 990000]],
+        ])->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'Diskon nota') && str_contains($m, 'minimal 15%'));
+
+        $this->assertSame(5, $product->fresh()->product_quantity);
+        $this->assertSame(5, $productB->fresh()->product_quantity);
+    }
+
+    public function test_valid_nota_discount_succeeds_for_kasir_and_owner_with_balanced_journals(): void
+    {
+        // 1. KASIR: naikkan harga nota untuk reimburse (1.000.000 -> 1.200.000) lalu beri diskon nota 100.000
+        //    Efektif = 1.100.000 >= katalog 1.000.000 & >= min 690.000 -> sukses 201.
+        $product = $this->makeProduct(1000000, [[5, 600000, '2026-08-01']]);
+        $this->actingAsRole('KASIR');
+
+        $kasirProductRes = $this->checkout([
+            'items' => [[
+                'type' => 'PRODUCT',
+                'product_id' => $product->id,
+                'name' => $product->product_name,
+                'quantity' => 1,
+                'unit_price' => 1200000,
+                'override_reason' => 'Permintaan pembeli untuk reimburse',
+            ]],
+            'discount_amount' => 100000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 1100000]],
+        ])->assertCreated()
+            ->assertJsonPath('data.total_amount', 1100000)
+            ->assertJsonPath('data.discount_amount', 100000);
+
+        $jKasir = $this->journalByAccount($kasirProductRes->json('data.reference'));
+        $this->assertEquals(1100000, $jKasir['1-102']['debit']);
+        $this->assertEquals(100000, $jKasir['4-901']['debit']);
+        $this->assertEquals(1200000, $jKasir['4-101']['credit']);
+
+        // 2. KASIR: nota khusus jasa dengan diskon nota -> sukses 201.
+        $service = ServiceMaster::create([
+            'service_code' => 'JASA-'.uniqid(),
+            'service_name' => 'Spooring 3D',
+            'category' => 'SPOORING',
+            'standard_price' => 200000,
+            'cost_price' => 0,
+            'is_active' => true,
+        ]);
+
+        $kasirServiceRes = $this->checkout([
+            'items' => [[
+                'type' => 'SERVICE',
+                'service_id' => $service->id,
+                'name' => 'Spooring 3D',
+                'quantity' => 1,
+                'unit_price' => 200000,
+            ]],
+            'discount_amount' => 25000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 175000]],
+        ])->assertCreated()
+            ->assertJsonPath('data.total_amount', 175000);
+
+        $jService = $this->journalByAccount($kasirServiceRes->json('data.reference'));
+        $this->assertEquals(175000, $jService['1-102']['debit']);
+        $this->assertEquals(25000, $jService['4-901']['debit']);
+        $this->assertEquals(200000, $jService['4-102']['credit']);
+
+        // 3. OWNER: diskon nota menurunkan di bawah katalog (1.000.000 -> 800.000) tapi masih >= min 690.000 -> sukses 201.
+        $this->actingAsRole('OWNER');
+        $ownerRes = $this->checkout([
+            'items' => [$this->productLine($product, 1)],
+            'discount_amount' => 200000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 800000]],
+        ])->assertCreated()
+            ->assertJsonPath('data.total_amount', 800000)
+            ->assertJsonPath('data.discount_amount', 200000);
+
+        $jOwner = $this->journalByAccount($ownerRes->json('data.reference'));
+        $this->assertEquals(800000, $jOwner['1-102']['debit']);
+        $this->assertEquals(200000, $jOwner['4-901']['debit']);
+        $this->assertEquals(1000000, $jOwner['4-101']['credit']);
+    }
+
+    public function test_inactive_service_is_rejected_at_checkout(): void
+    {
+        $service = ServiceMaster::create([
+            'service_code' => 'JASA-OFF-'.uniqid(),
+            'service_name' => 'Jasa Nonaktif',
+            'category' => 'LAINNYA',
+            'standard_price' => 100000,
+            'cost_price' => 0,
+            'is_active' => false,
+        ]);
+
+        $this->checkout([
+            'items' => [[
+                'type' => 'SERVICE',
+                'service_id' => $service->id,
+                'name' => 'Jasa Nonaktif',
+                'quantity' => 1,
+                'unit_price' => 100000,
+            ]],
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 100000]],
+        ])->assertStatus(422)
+            ->assertJsonPath('message', 'Jasa "Jasa Nonaktif" tidak ditemukan atau sudah nonaktif.');
+    }
+
+    public function test_brand_specific_minimum_markup_error_shows_actual_brand_percentage(): void
+    {
+        $brand = Brand::create([
+            'name' => 'PremiumTestBrand-'.uniqid(),
+            'is_partner' => true,
+            'min_markup_percent' => 25.00,
+            'default_markup_percent' => 30.00,
+        ]);
+
+        // HPP Rp 1.000.000, merek min +25% -> min harga jual Rp 1.250.000.
+        $product = $this->makeProduct(1400000, [[5, 1000000, '2026-08-01']]);
+        $product->update(['brand' => $brand->name, 'brand_id' => $brand->id]);
+
+        // 1. Pelanggaran di level baris (CartLines::build): pesan menampilkan "25%", bukan hardcoded "15%".
+        $this->checkout([
+            'items' => [$this->productLine($product, 1, 1200000)],
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 1200000]],
+        ])->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'minimal 25%') && ! str_contains($m, '15%'));
+
+        // 2. Pelanggaran lewat diskon nota (CartLines::enforceNotaDiscount): pesan juga menampilkan "25%".
+        $this->checkout([
+            'items' => [$this->productLine($product, 1)],
+            'discount_amount' => 200000,
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 1200000]],
+        ])->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'minimal 25%') && ! str_contains($m, '15%'));
+
+        $this->assertSame(5, $product->fresh()->product_quantity);
     }
 }

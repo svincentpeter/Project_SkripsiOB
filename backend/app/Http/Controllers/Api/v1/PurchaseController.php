@@ -33,6 +33,14 @@ class PurchaseController extends Controller
             'notes' => 'nullable|string|max:255',
         ], ['payment_date.before_or_equal' => 'Tanggal pembayaran tidak boleh melebihi hari ini.']);
 
+        if ($data['account_code'] === '3-101') {
+            abort_unless(
+                $request->user()?->role === 'OWNER',
+                403,
+                'Pelunasan hutang menggunakan Modal Pemilik (3-101) hanya dapat dilakukan oleh Owner.'
+            );
+        }
+
         $out = $payables->pay($id, $data, $request->user());
 
         return response()->json([

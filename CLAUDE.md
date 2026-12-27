@@ -8,6 +8,9 @@
   → plan in `docs/superpowers/plans/` → implementation (see docs/ai/workflow-and-gotchas.md).
 - Backend work: also read @backend/AGENTS.md.
 
+> [!NOTE]
+> Project_SkripsiOB's production UI uses a **Light Slate/Blue** palette (`bg-white`, `bg-slate-50`, `bg-blue-600`) for daytime workshop readability. Apply the layout, typography, `tabular-nums`, and spacing craft principles from the `unslop` section below without switching screens to dark `#08090a`.
+
 <!-- unslop:start -->
 # unslop · Linear Precision
 

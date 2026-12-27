@@ -12,6 +12,7 @@ import {
   UserSession,
 } from '../../shared/types';
 import { formatRupiah } from '../../shared/utils/formatters';
+import { collectUniqueRings, normalizeRingCode } from '../../shared/utils/ringFormat';
 import { TablePagination, useDialog, usePagination, useToast } from '../../shared/components';
 import {
   CheckoutPayload,
@@ -192,21 +193,17 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   }, [services]);
 
   const availableRings = useMemo(() => {
-    const rings = new Set<string>();
+    const rawRings: Array<string | undefined> = [];
     const tabCode = catalogTab.toUpperCase().trim();
     products.forEach((p) => {
       const pCat = (p.category || '').toUpperCase().trim();
       const matchesCategory =
         tabCode === 'ALL' || pCat === tabCode || (p.category_id && String(p.category_id) === catalogTab);
       if (matchesCategory && p.is_active !== false && p.ring && p.ring.trim()) {
-        rings.add(p.ring.trim());
+        rawRings.push(p.ring);
       }
     });
-    return Array.from(rings).sort((a, b) => {
-      const numA = parseInt(a.replace(/\D/g, ''), 10) || 0;
-      const numB = parseInt(b.replace(/\D/g, ''), 10) || 0;
-      return numA - numB;
-    });
+    return collectUniqueRings(rawRings);
   }, [products, catalogTab]);
 
   const availableBrands = useMemo(() => {
@@ -247,7 +244,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         if (!matchesQuery) return false;
       }
 
-      if (selectedRing !== 'ALL' && prod.ring !== selectedRing) return false;
+      if (selectedRing !== 'ALL' && normalizeRingCode(prod.ring) !== selectedRing) return false;
       if (selectedBrand !== 'ALL' && prod.brand !== selectedBrand) return false;
 
       const stockQty = prod.stock || prod.product_quantity || 0;

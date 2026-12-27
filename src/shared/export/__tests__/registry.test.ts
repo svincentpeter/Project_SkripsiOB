@@ -309,7 +309,23 @@ describe('registry daily reports', () => {
 
   it('kas harian: jumlah dan nilai nota VOID per kasir', () => {
     const doc = buildExportDoc('daily_cash', { ...cashierReport, cashiers: [{ ...cashierReport.cashiers[0], void_count: 2, void_total: 300 }] }, ctx);
-    expect(doc.sections[0].rows[0]).toMatchObject({ void_count: 2, void: 300 });
+    expect(doc.sections[0].rows[0]).toMatchObject({ void_count: 2, void: 300, piutang: 0 });
+  });
+
+  it('kas harian: bucket PIUTANG (BON/DP) per kasir ikut diekspor dan dijumlahkan', () => {
+    const doc = buildExportDoc(
+      'daily_cash',
+      {
+        ...cashierReport,
+        cashiers: [
+          { ...cashierReport.cashiers[0], by_method: { TUNAI: 100, TRANSFER: 0, QRIS: 0, PIUTANG: 250 } },
+        ],
+      },
+      ctx,
+    );
+    expect(doc.sections[0].columns.map((c) => c.key)).toContain('piutang');
+    expect(doc.sections[0].rows[0]).toMatchObject({ piutang: 250 });
+    expect(doc.sections[0].totals?.piutang).toBe(250);
   });
 
   it('kas harian lingkup kasir tanpa bagian buku besar dan tanpa HPP', () => {

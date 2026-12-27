@@ -13,6 +13,7 @@ import { PaymentProviderSetting, StoreSettings } from '../../../shared/types';
 import { useDialog, useToast } from '../../../shared/components';
 import { MoneyInput } from '../../../shared/components/MoneyInput';
 import { paymentApi } from '../../../services/api/paymentApi';
+import { clearServerDataCache } from '../../accounting/hooks/useServerData';
 import { providerErrorMessage, validateProviderInput } from '../paymentProviderInput';
 
 interface PaymentMethodsTabProps {
@@ -83,6 +84,7 @@ export const PaymentMethodsTab: React.FC<PaymentMethodsTabProps> = ({
   ): Promise<boolean> => {
     try {
       await action();
+      clearServerDataCache('pos:payment-options');
       if (successTitle) toast.success(successTitle, successMessage);
       return true;
     } catch (err) {
@@ -125,6 +127,7 @@ export const PaymentMethodsTab: React.FC<PaymentMethodsTabProps> = ({
         fee_percentage: row.fee_percentage ?? 0,
         fee_threshold_amount: row.fee_threshold_amount ?? 0,
       });
+      clearServerDataCache('pos:payment-options');
       savedRows.current.set(row.id, rowKey(saved));
       // Gabungkan hanya baris ini, dan hanya bila belum diketik ulang selama PUT berjalan; baris lain tidak disentuh.
       setProviders((prev) => prev.map((p) => (p.id === row.id && rowKey(p) === sent ? saved : p)));
@@ -139,6 +142,7 @@ export const PaymentMethodsTab: React.FC<PaymentMethodsTabProps> = ({
     if (!row) return;
     try {
       const saved = await paymentApi.updateProvider(id, { is_active: !row.is_active });
+      clearServerDataCache('pos:payment-options');
       setProviders((prev) => prev.map((p) => (p.id === id ? { ...p, is_active: saved.is_active } : p)));
     } catch (err) {
       toast.error('Gagal Menyimpan Provider', providerErrorMessage(err));

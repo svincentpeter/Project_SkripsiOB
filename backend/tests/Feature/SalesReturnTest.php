@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Exceptions\PosRuleException;
 use App\Models\AccountingPeriodClosing;
+use App\Models\OpeningReceivable;
 use App\Models\Sale;
 use App\Models\SaleBatchAllocation;
 use App\Models\SalePayment;
@@ -352,5 +353,224 @@ class SalesReturnTest extends TestCase
         $this->actingAsRole('GUDANG');
         $this->returnLines($sale->json('data.id'), [['sale_detail_id' => $sale->json('data.items.0.id'), 'quantity' => 1]])
             ->assertForbidden();
+    }
+
+    public function test_bon_sale_return_reduces_receivable_and_marks_settled_when_fully_returned(): void
+    {
+        $product = $this->makeProduct(800000, [[5, 500000, '2026-08-01']]);
+        $this->alignInventoryLedger();
+        // Tidak ada shift terbuka: retur BON yang hanya memotong Piutang (1-103) tidak memerlukan shift kasir.
+        DB::table('cash_sessions')->where('status', 'OPEN')->update(['status' => 'CLOSED', 'closed_at' => now()]);
+
+        $arBefore = $this->arLedgerBalance();
+        $sale = $this->checkout([
+            'transaction_tag' => 'bon',
+            'customer_name' => 'PT Retur BON',
+            'items' => [$this->productLine($product, 2, 800000)],
+            'payments' => [],
+        ])->assertCreated();
+        $saleId = $sale->json('data.id');
+        $lineId = $sale->json('data.items.0.id');
+        $rec = OpeningReceivable::where('sale_id', $saleId)->firstOrFail();
+        $this->assertEquals(1600000.0, $rec->remaining());
+
+        // Retur sebagian 1 unit (Rp 800.000): Dr 4-902 / Cr 1-103 Rp 800.000 + Dr 1-104 / Cr 5-101 Rp 500.000.
+        $first = $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Ukuran tidak cocok')
+            ->assertCreated()
+            ->assertJsonPath('data.sales_return.refund_amount', 800000)
+            ->assertJsonPath('data.sales_return.refund_cash', 0)
+            ->assertJsonPath('data.sales_return.refund_bank', 0);
+
+        $j1 = $this->journalByAccount($first->json('data.sales_return.reference'), 'SALES_RETURN');
+        $this->assertEquals(800000, $j1['4-902']['debit']);
+        $this->assertEquals(800000, $j1['1-103']['credit']);
+        $this->assertEquals(500000, $j1['1-104']['debit']);
+        $this->assertEquals(500000, $j1['5-101']['credit']);
+        $this->assertEquals(800000.0, $rec->fresh()->remaining());
+        $this->assertSame('BELUM_LUNAS', $rec->fresh()->status);
+        $this->assertEqualsWithDelta($arBefore + 800000.0, $this->arLedgerBalance(), 0.001);
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+
+        // Retur sisa 1 unit: piutang menjadi 0 dan status piutang + nota berubah ke LUNAS.
+        $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Batal beli sisa')
+            ->assertCreated();
+        $this->assertEquals(0.0, $rec->fresh()->remaining());
+        $this->assertSame('LUNAS', $rec->fresh()->status);
+        $this->assertSame('LUNAS', Sale::findOrFail($saleId)->status);
+        $this->assertEqualsWithDelta($arBefore, $this->arLedgerBalance(), 0.001);
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+    }
+
+    public function test_dp_sale_return_reduces_remaining_ar_first_then_refunds_bank(): void
+    {
+        $product = $this->makeProduct(800000, [[5, 500000, '2026-08-01']]);
+        $this->alignInventoryLedger();
+        DB::table('cash_sessions')->where('status', 'OPEN')->update(['status' => 'CLOSED', 'closed_at' => now()]);
+
+        $arBefore = $this->arLedgerBalance();
+        // Total 1.600.000: DP Transfer BCA 500.000, sisa Piutang 1.100.000.
+        $sale = $this->checkout([
+            'transaction_tag' => 'dp',
+            'customer_name' => 'Bpk. Retur DP',
+            'items' => [$this->productLine($product, 2, 800000)],
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 500000]],
+        ])->assertCreated();
+        $saleId = $sale->json('data.id');
+        $lineId = $sale->json('data.items.0.id');
+        $rec = OpeningReceivable::where('sale_id', $saleId)->firstOrFail();
+
+        // Retur #1 (800.000) seluruhnya memotong sisa piutang (1.100.000 → 300.000); belum ada refund bank.
+        $r1 = $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Retur 1 ban DP')
+            ->assertCreated()
+            ->assertJsonPath('data.sales_return.refund_amount', 800000)
+            ->assertJsonPath('data.sales_return.refund_bank', 0);
+        $j1 = $this->journalByAccount($r1->json('data.sales_return.reference'), 'SALES_RETURN');
+        $this->assertEquals(800000, $j1['1-103']['credit']);
+        $this->assertArrayNotHasKey('1-102', $j1);
+        $this->assertEquals(300000.0, $rec->fresh()->remaining());
+        $this->assertEqualsWithDelta($arBefore + 300000.0, $this->arLedgerBalance(), 0.001);
+
+        // Retur #2 (800.000): 300.000 melunasi sisa piutang 1-103, 500.000 dikembalikan dari Bank BCA 1-102.
+        $r2 = $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Retur ban ke-2 DP')
+            ->assertCreated()
+            ->assertJsonPath('data.sales_return.refund_amount', 800000)
+            ->assertJsonPath('data.sales_return.refund_bank', 500000)
+            ->assertJsonPath('data.sales_return.refund_cash', 0);
+        $j2 = $this->journalByAccount($r2->json('data.sales_return.reference'), 'SALES_RETURN');
+        $this->assertEquals(800000, $j2['4-902']['debit']);
+        $this->assertEquals(300000, $j2['1-103']['credit']);
+        $this->assertEquals(500000, $j2['1-102']['credit']);
+        $this->assertEquals(0.0, $rec->fresh()->remaining());
+        $this->assertSame('LUNAS', $rec->fresh()->status);
+        $this->assertSame('LUNAS', Sale::findOrFail($saleId)->status);
+        $this->assertEqualsWithDelta($arBefore, $this->arLedgerBalance(), 0.001);
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+    }
+
+    public function test_fully_settled_bon_sale_return_refunds_cash_and_bank_proportionally(): void
+    {
+        $product = $this->makeProduct(800000, [[5, 500000, '2026-08-01']]);
+        $this->alignInventoryLedger();
+        $this->ensureOpenCashSessionForReturn();
+
+        $sale = $this->checkout([
+            'transaction_tag' => 'bon',
+            'customer_name' => 'CV Lunas Retur',
+            'items' => [$this->productLine($product, 2, 800000)],
+            'payments' => [],
+        ])->assertCreated();
+        $saleId = $sale->json('data.id');
+        $lineId = $sale->json('data.items.0.id');
+        $rec = OpeningReceivable::where('sale_id', $saleId)->firstOrFail();
+
+        // Lunasi piutang 1.600.000 dengan split: 600.000 Tunai (1-101) + 1.000.000 Bank BCA (1-102).
+        $this->postJson("/api/v1/accounting/opening-balance/receivables/{$rec->id}/payments", [
+            'payment_date' => now()->toDateString(),
+            'amount' => 600000,
+            'account_code' => '1-101',
+        ])->assertCreated();
+        $this->postJson("/api/v1/accounting/opening-balance/receivables/{$rec->id}/payments", [
+            'payment_date' => now()->toDateString(),
+            'amount' => 1000000,
+            'account_code' => '1-102',
+        ])->assertCreated();
+        $this->assertSame('LUNAS', $rec->fresh()->status);
+
+        // Retur 1 unit (800.000): proporsional 300.000 dari Kas Laci (1-101) + 500.000 dari Bank BCA (1-102).
+        $r1 = $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Ban cacat produksi')
+            ->assertCreated()
+            ->assertJsonPath('data.sales_return.refund_amount', 800000)
+            ->assertJsonPath('data.sales_return.refund_cash', 300000)
+            ->assertJsonPath('data.sales_return.refund_bank', 500000);
+        $j1 = $this->journalByAccount($r1->json('data.sales_return.reference'), 'SALES_RETURN');
+        $this->assertEquals(800000, $j1['4-902']['debit']);
+        $this->assertEquals(300000, $j1['1-101']['credit']);
+        $this->assertEquals(500000, $j1['1-102']['credit']);
+        $this->assertArrayNotHasKey('1-103', $j1);
+
+        // Retur unit ke-2 (800.000): kumulatif tepat 600.000 kas + 1.000.000 bank.
+        $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Retur sisa')
+            ->assertCreated()
+            ->assertJsonPath('data.sales_return.refund_cash', 300000)
+            ->assertJsonPath('data.sales_return.refund_bank', 500000);
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+    }
+
+    public function test_bon_return_locks_cash_session_upfront_and_reads_ar_payments_with_shared_lock(): void
+    {
+        $product = $this->makeProduct(800000, [[5, 500000, '2026-08-01']]);
+        $this->alignInventoryLedger();
+        $this->ensureOpenCashSessionForReturn();
+
+        $sale = $this->checkout([
+            'transaction_tag' => 'bon',
+            'customer_name' => 'CV Lock Order BON',
+            'items' => [$this->productLine($product, 1, 800000)],
+            'payments' => [],
+        ])->assertCreated();
+        $saleId = $sale->json('data.id');
+        $lineId = $sale->json('data.items.0.id');
+        $rec = OpeningReceivable::where('sale_id', $saleId)->firstOrFail();
+
+        $this->postJson("/api/v1/accounting/opening-balance/receivables/{$rec->id}/payments", [
+            'payment_date' => now()->toDateString(),
+            'amount' => 800000,
+            'account_code' => '1-101',
+        ])->assertCreated();
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Uji urutan kunci BON')
+            ->assertCreated()
+            ->assertJsonPath('data.sales_return.refund_cash', 800000);
+        $order = $this->lockOrder([
+            'accounts' => 'lock in share mode',
+            'cash_sessions' => 'lock in share mode',
+            'products' => 'for update',
+            'sales' => 'for update',
+            'opening_receivables' => 'for update',
+            'opening_receivable_payments' => 'lock in share mode',
+            'sale_batch_allocations' => 'for update',
+            'product_batches' => 'for update',
+        ]);
+        DB::disableQueryLog();
+
+        $this->assertSame($order, array_values(array_filter($order, 'is_int')), 'semua kunci retur BON harus ada');
+        $this->assertSame($order, collect($order)->sort()->values()->all(), 'urutan kunci retur BON');
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+    }
+
+    public function test_return_rejects_when_cash_bank_refund_exceeds_recorded_payments(): void
+    {
+        $product = $this->makeProduct(800000, [[5, 500000, '2026-08-01']]);
+        $this->ensureOpenCashSessionForReturn();
+
+        $sale = $this->checkout([
+            'transaction_tag' => 'bon',
+            'customer_name' => 'PT Mismatch Payment',
+            'items' => [$this->productLine($product, 1, 800000)],
+            'payments' => [],
+        ])->assertCreated();
+        $saleId = $sale->json('data.id');
+        $lineId = $sale->json('data.items.0.id');
+
+        // Simulasikan ketidaksinkronan data: paid_amount tercatat di piutang tanpa baris pembayaran kas/bank.
+        OpeningReceivable::where('sale_id', $saleId)->update(['paid_amount' => 500000, 'status' => 'SEBAGIAN']);
+
+        $this->returnLines($saleId, [['sale_detail_id' => $lineId, 'quantity' => 1]], 'Cek guard refund')
+            ->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'Nominal refund melebihi total pembayaran kas/bank'));
+        $this->assertFalse(SalesReturn::where('sale_id', $saleId)->exists());
+    }
+
+    private function arLedgerBalance(): float
+    {
+        return round((float) DB::table('journal_items as i')
+            ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+            ->join('accounts as a', 'a.id', '=', 'i.account_id')
+            ->where('e.status', 'POSTED')
+            ->where('a.account_code', '1-103')
+            ->selectRaw('COALESCE(SUM(i.debit - i.credit), 0) as bal')
+            ->value('bal'), 2);
     }
 }

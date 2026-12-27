@@ -4,13 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\Product;
 use App\Models\ProductBatch;
+use App\Services\Accounting\OpeningDirectSyncService;
 use App\Services\AccountingEngine;
+use App\Services\Inventory\GoodsReceiptService;
 use App\Services\Inventory\PurchaseReturnService;
 use App\Services\Inventory\StockOpnameService;
 use App\Services\JournalDraft;
 use App\Services\Pos\CartLines;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use PDOException;
 use Tests\Concerns\CreatesPosFixtures;
 use Tests\TestCase;
 
@@ -53,6 +56,7 @@ class StockLockOrderTest extends TestCase
         $side->transaction(function () use ($side) {
             $side->table('journal_items')->whereIn('journal_entry_id', $this->sideJournals)->delete();
             $side->table('journal_entries')->whereIn('id', $this->sideJournals)->delete();
+            $side->table('stock_movements')->whereIn('product_id', $this->sideProducts)->delete();
             $side->table('product_batches')->whereIn('product_id', $this->sideProducts)->delete();
             $side->table('products')->whereIn('id', $this->sideProducts)->delete();
         });
@@ -198,5 +202,103 @@ class StockLockOrderTest extends TestCase
 
         // Transaksi utama masih terbuka: kunci yang sudah didapat tetap dipegang. B harus masih bebas.
         $this->assertNotEmpty($side->select('SELECT id FROM products WHERE id = ? FOR UPDATE NOWAIT', [$b->id]));
+    }
+
+    /**
+     * GoodsReceiptService::receiveMany() mengunci seluruh produk urut id menaik SEBELUM mengambil nomor GR.
+     * Masukan [B, A] (higherId lalu lowerId) yang menunggu kunci A tidak boleh sudah mengunci B atau nomor GR.
+     */
+    public function test_goods_receipt_receive_many_locks_products_in_ascending_id_order(): void
+    {
+        [$a, $b] = $this->onSide(fn () => [
+            $this->sideProduct([[2, 0, '2026-08-01']]),
+            $this->sideProduct([[2, 0, '2026-08-01']]),
+        ]);
+        $this->assertLessThan($b->id, $a->id);
+
+        $side = DB::connection('side');
+        $side->beginTransaction();
+        $side->table('products')->where('id', $a->id)->lockForUpdate()->first();
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = strtolower($query->sql);
+        });
+
+        DB::beginTransaction();
+        DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+        try {
+            app(GoodsReceiptService::class)->receiveMany([
+                'source_name' => 'Supplier Lock Test',
+                'purchase_date' => '2026-09-20',
+                'payment_method' => 'TEMPO',
+                'items' => [
+                    ['product_id' => $b->id, 'quantity' => 1, 'batch_cost' => 0],
+                    ['product_id' => $a->id, 'quantity' => 1, 'batch_cost' => 0],
+                ],
+            ], null);
+            $this->fail('receiveMany tidak menunggu kunci produk A.');
+        } catch (PDOException $e) {
+            $this->assertStringContainsString('Lock wait timeout', $e->getMessage());
+            $this->assertStringContainsString('`products`', strtolower($e->getMessage()));
+            $this->assertStringContainsString('order by `id` asc for update', strtolower($e->getMessage()));
+        }
+
+        // B harus masih bebas karena receiveMany mengunci urut id menaik (A dulu, baru B) sebelum DocumentNumber GR.
+        $this->assertNotEmpty($side->select('SELECT id FROM products WHERE id = ? FOR UPDATE NOWAIT', [$b->id]));
+
+        // Nomor GR (`purchases ... for update`) belum boleh disentuh sebelum kunci produk selesai.
+        $lockQueries = array_values(array_filter($queries, fn ($sql) => str_contains($sql, 'for update')));
+        $this->assertEmpty(array_filter($lockQueries, fn ($sql) => str_contains($sql, '`purchases`')));
+    }
+
+    /**
+     * OpeningDirectSyncService::deleteInventoryBatch() harus mengunci Product lebih dulu baru ProductBatch
+     * (urutan kunci global), bukan kebalikannya (ProductBatch → Product).
+     */
+    public function test_opening_direct_sync_delete_inventory_batch_locks_product_before_batch(): void
+    {
+        [$product, $batch] = $this->onSide(function () {
+            $product = $this->sideProduct([[0, 0, '2026-08-01']]);
+            $batch = ProductBatch::create([
+                'product_id' => $product->id,
+                'batch_code' => 'BATCH-AWAL-LOCK-'.uniqid(),
+                'source_name' => OpeningDirectSyncService::SOURCE_MARKER,
+                'purchase_date' => '2026-08-01',
+                'batch_cost' => 0,
+                'initial_qty' => 3,
+                'remaining_qty' => 3,
+                'branch_id' => 3,
+            ]);
+            $product->update(['product_quantity' => 3, 'stok_awal' => 3]);
+
+            return [$product, $batch];
+        });
+
+        $side = DB::connection('side');
+        $side->beginTransaction();
+        $side->table('products')->where('id', $product->id)->lockForUpdate()->first();
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = strtolower($query->sql);
+        });
+
+        DB::beginTransaction();
+        DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+        try {
+            app(OpeningDirectSyncService::class)->deleteInventoryBatch($batch->id, null);
+            $this->fail('deleteInventoryBatch tidak menunggu kunci produk.');
+        } catch (PDOException $e) {
+            $this->assertStringContainsString('Lock wait timeout', $e->getMessage());
+            $this->assertStringContainsString('`products`', strtolower($e->getMessage()));
+            $this->assertStringContainsString('for update', strtolower($e->getMessage()));
+        }
+
+        // Batch harus masih bebas karena Product dikunci lebih dulu sebelum ProductBatch.
+        $this->assertNotEmpty($side->select('SELECT id FROM product_batches WHERE id = ? FOR UPDATE NOWAIT', [$batch->id]));
+
+        $lockQueries = array_values(array_filter($queries, fn ($sql) => str_contains($sql, 'for update')));
+        $this->assertEmpty(array_filter($lockQueries, fn ($sql) => str_contains($sql, '`product_batches`')));
     }
 }

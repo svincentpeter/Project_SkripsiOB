@@ -109,6 +109,12 @@ class PriceAuditController extends Controller
      */
     public function review(Request $request, int $id): JsonResponse
     {
+        abort_unless(
+            $request->user()?->role === 'OWNER',
+            403,
+            'Hanya Owner yang dapat meninjau atau menyetujui log audit harga.'
+        );
+
         $validated = $request->validate([
             'review_notes' => 'nullable|string|max:255',
             'new_catalog_price' => 'nullable|numeric|min:0',
@@ -117,7 +123,7 @@ class PriceAuditController extends Controller
         $user = $request->user();
 
         $audit = DB::transaction(function () use ($id, $validated, $user) {
-            $audit = ProductPriceAudit::with(['product.activeBatches', 'sale'])->lockForUpdate()->findOrFail($id);
+            $audit = ProductPriceAudit::with(['product.activeBatches', 'product.brandRelation', 'sale'])->lockForUpdate()->findOrFail($id);
             $product = $audit->product;
             $newCatalogPrice = isset($validated['new_catalog_price']) && $validated['new_catalog_price'] !== null
                 ? round((float) $validated['new_catalog_price'], 2)
@@ -127,8 +133,10 @@ class PriceAuditController extends Controller
                 $refHpp = $product->referenceHpp();
                 $minPrice = $product->minimumSellingPrice();
                 if ($refHpp > 0 && $newCatalogPrice + 0.01 < $minPrice) {
+                    $minPct = rtrim(rtrim(number_format(round($product->minimumMarkupRate() * 100, 1), 1, '.', ''), '0'), '.');
+
                     throw new PosRuleException(
-                        'Harga katalog koreksi Owner minimal harus +15% dari HPP patokan Rp '
+                        "Harga katalog koreksi Owner minimal harus +{$minPct}% dari HPP patokan Rp "
                         .number_format($refHpp, 0, ',', '.').' (minimal Rp '.number_format($minPrice, 0, ',', '.').').'
                     );
                 }
@@ -187,6 +195,12 @@ class PriceAuditController extends Controller
      */
     public function markRead(Request $request): JsonResponse
     {
+        abort_unless(
+            $request->user()?->role === 'OWNER',
+            403,
+            'Hanya Owner yang dapat menandai notifikasi audit harga sebagai dibaca.'
+        );
+
         $validated = $request->validate([
             'id' => 'nullable|integer|exists:product_price_audits,id',
         ]);

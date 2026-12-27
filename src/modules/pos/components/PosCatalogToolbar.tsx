@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CircleDot, Disc, Droplets, Package, Plus, RotateCcw, Tag, Wrench } from 'lucide-react';
 import { ProductCategory } from '../../../shared/types';
+import { formatRingLabel } from '../../../shared/utils/ringFormat';
 
 interface FilterOption {
   value: string;
@@ -357,7 +358,7 @@ export const PosCatalogToolbar: React.FC<PosCatalogToolbarProps> = ({
                             : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        {r.startsWith('R') ? r : `R${r}`}
+                        {formatRingLabel(r)}
                       </button>
                     ))}
                   </>

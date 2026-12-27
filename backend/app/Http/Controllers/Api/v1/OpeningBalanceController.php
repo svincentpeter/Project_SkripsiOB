@@ -52,6 +52,8 @@ class OpeningBalanceController extends Controller
 
     public function deleteWorkspaceInventory(Request $request, int $id): JsonResponse
     {
+        abort_unless($request->user()?->role === 'OWNER', 403, 'Hanya Owner yang dapat menghapus data pada Workspace Saldo Awal.');
+
         $this->workspace->deleteInventoryBatch($id, $request->user());
 
         return response()->json([
@@ -84,8 +86,10 @@ class OpeningBalanceController extends Controller
         ], 201);
     }
 
-    public function deleteWorkspaceReceivable(int $id): JsonResponse
+    public function deleteWorkspaceReceivable(Request $request, int $id): JsonResponse
     {
+        abort_unless($request->user()?->role === 'OWNER', 403, 'Hanya Owner yang dapat menghapus data pada Workspace Saldo Awal.');
+
         $this->workspace->deleteReceivable($id);
 
         return response()->json([
@@ -117,8 +121,10 @@ class OpeningBalanceController extends Controller
         ], 201);
     }
 
-    public function deleteWorkspacePayable(int $id): JsonResponse
+    public function deleteWorkspacePayable(Request $request, int $id): JsonResponse
     {
+        abort_unless($request->user()?->role === 'OWNER', 403, 'Hanya Owner yang dapat menghapus data pada Workspace Saldo Awal.');
+
         $this->workspace->deletePayable($id);
 
         return response()->json([
@@ -355,7 +361,10 @@ class OpeningBalanceController extends Controller
         $rows = $receivables->map(fn ($r) => $r->toApiArray())->values();
 
         $active = $receivables->where('status', '!=', 'BATAL');
-        $subledgerOutstanding = round((float) $active->sum('total_amount') - (float) $active->sum('paid_amount'), 2);
+        $syncedActive = $active->filter(fn ($r) => $r->journal_entry_number !== null);
+        $unsyncedActive = $active->filter(fn ($r) => $r->journal_entry_number === null);
+        $subledgerOutstanding = round((float) $syncedActive->sum('total_amount') - (float) $syncedActive->sum('paid_amount'), 2);
+        $unsyncedOutstanding = round((float) $unsyncedActive->sum('total_amount') - (float) $unsyncedActive->sum('paid_amount'), 2);
         $ledgerBalance = round((float) DB::table('journal_items as i')
             ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
             ->join('accounts as a', 'a.id', '=', 'i.account_id')
@@ -371,6 +380,7 @@ class OpeningBalanceController extends Controller
             'meta' => [
                 'ledger_balance' => $ledgerBalance,
                 'subledger_outstanding' => $subledgerOutstanding,
+                'unsynced_outstanding' => $unsyncedOutstanding,
                 'difference' => round($subledgerOutstanding - $ledgerBalance, 2),
             ],
         ]);

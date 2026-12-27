@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Edit3,
@@ -76,6 +76,15 @@ export const ChartOfAccountsTab: React.FC<ChartOfAccountsTabProps> = ({
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) setModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, submitting]);
 
   const openCreateModal = () => {
     setEditingAccount(null);
@@ -464,11 +473,21 @@ export const ChartOfAccountsTab: React.FC<ChartOfAccountsTabProps> = ({
 
       {/* Create / Edit Account Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) setModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="coa-modal-title"
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden"
+          >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 id="coa-modal-title" className="text-sm font-extrabold text-slate-900">
                   {editingAccount ? `Edit Akun ${editingAccount.account_code}` : 'Tambah Akun COA Baru'}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
@@ -477,9 +496,12 @@ export const ChartOfAccountsTab: React.FC<ChartOfAccountsTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                disabled={submitting}
+                onClick={() => {
+                  if (!submitting) setModalOpen(false);
+                }}
                 aria-label="Tutup modal akun"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -586,8 +608,11 @@ export const ChartOfAccountsTab: React.FC<ChartOfAccountsTabProps> = ({
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="h-9 px-4 rounded-lg border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer transition-colors"
+                  disabled={submitting}
+                  onClick={() => {
+                    if (!submitting) setModalOpen(false);
+                  }}
+                  className="h-9 px-4 rounded-lg border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Batal
                 </button>

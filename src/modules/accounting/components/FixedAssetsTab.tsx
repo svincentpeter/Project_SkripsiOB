@@ -68,12 +68,14 @@ export const FixedAssetsTab: React.FC<FixedAssetsTabProps> = ({ refreshKey = 0, 
   };
 
   // Hanya POST yang ditangkap: pekerjaan setelah sukses di luar catch agar galat UI tidak tampil sebagai "ditolak" untuk jurnal yang sudah dibukukan.
-  const handleCreate = async (input: FixedAssetInput): Promise<boolean> => {
+  const handleCreate = async (input: FixedAssetInput): Promise<boolean | string> => {
+    let errMsg: string | null = null;
     const res = await sakEmkmApi.createFixedAsset(input).catch((err: unknown) => {
-      toast.error('Aset Ditolak Server', errorText(err));
+      errMsg = errorText(err);
+      toast.error('Aset Ditolak Server', errMsg);
       return null;
     });
-    if (!res) return false;
+    if (!res) return errMsg ?? false;
     onJournalsPosted(res.journals);
     reloadAll();
     toast.success('Aset Tetap Dicatat', `${res.asset.code} ${res.asset.name} masuk register.`);

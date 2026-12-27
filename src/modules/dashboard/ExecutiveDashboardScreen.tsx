@@ -468,7 +468,7 @@ export const ExecutiveDashboardScreen: React.FC<ExecutiveDashboardScreenProps> =
               {formatRupiah(totalExpensesMonth)}
             </div>
             <div className="text-[10px] sm:text-[11px] text-slate-500 font-semibold mt-0.5 leading-snug">
-              Jurnal akun beban 6-xxxx
+              Jurnal akun beban 6-xxx
             </div>
           </div>
           <div className="pt-1.5 sm:pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px] sm:text-[11px]">

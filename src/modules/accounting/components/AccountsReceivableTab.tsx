@@ -112,6 +112,7 @@ export const AccountsReceivableTab: React.FC<AccountsReceivableTabProps> = ({
   const overdueCount = activeItems.filter((r) => r.status !== 'LUNAS' && !!r.due_date && r.due_date < todayStr).length;
   const arLedger = listReq.data?.meta?.ledger_balance ?? totalOutstanding;
   const arDiff = listReq.data?.meta?.difference ?? 0;
+  const unsyncedOutstanding = listReq.data?.meta?.unsynced_outstanding ?? 0;
 
   const toggleExpand = (id: number) =>
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -222,6 +223,11 @@ export const AccountsReceivableTab: React.FC<AccountsReceivableTabProps> = ({
             <span className="text-[10px] font-semibold mt-0.5 block">
               {Math.abs(arDiff) < 0.01 ? 'Cocok 100% dengan sub-ledger' : `Selisih ${formatRupiah(arDiff)}`}
             </span>
+            {unsyncedOutstanding > 0 && (
+              <span className="mt-1.5 px-2 py-1 rounded-md bg-amber-100/90 border border-amber-300 text-amber-900 text-[10px] font-semibold block leading-snug">
+                {formatRupiah(unsyncedOutstanding)} menunggu &quot;Sinkron ke COA&quot; di Workspace Saldo Awal.
+              </span>
+            )}
           </div>
         </div>
 

@@ -441,4 +441,65 @@ class DailyReportTest extends TestCase
         $this->assertNull($data['cashier']);
         $this->assertIsArray($data['cash_accounts']);
     }
+
+    public function test_cashier_recap_includes_piutang_bucket_for_bon_and_dp_sales(): void
+    {
+        $date = '2020-06-12';
+        $cashier = $this->makeUser('KASIR', 'Kasir Piutang '.uniqid());
+
+        // 1. Nota regular tunai Rp 200.000
+        $this->makeSale($date, $cashier->name, [['TUNAI', 200000]], user: $cashier);
+
+        // 2. Nota BON Rp 1.600.000 (0 pembayaran di kasir)
+        Sale::create([
+            'reference' => 'DR-BON-'.uniqid(),
+            'date' => $date,
+            'cashier_name' => $cashier->name,
+            'user_id' => $cashier->id,
+            'total_hpp' => 1000000,
+            'gross_sales_amount' => 1600000,
+            'total_amount' => 1600000,
+            'paid_amount' => 0,
+            'payment_method' => 'HUTANG_BON',
+            'status' => 'BELUM_LUNAS',
+            'transaction_tag' => 'bon',
+        ]);
+
+        // 3. Nota DP Rp 800.000 (bayar TRANSFER_BCA Rp 300.000, sisa piutang Rp 500.000)
+        $dpSale = Sale::create([
+            'reference' => 'DR-DP-'.uniqid(),
+            'date' => $date,
+            'cashier_name' => $cashier->name,
+            'user_id' => $cashier->id,
+            'total_hpp' => 500000,
+            'gross_sales_amount' => 800000,
+            'total_amount' => 800000,
+            'paid_amount' => 300000,
+            'dp_applied' => 300000,
+            'payment_method' => 'DP_TRANSFER_BCA',
+            'status' => 'DP',
+            'transaction_tag' => 'dp',
+        ]);
+        SalePayment::create([
+            'sale_id' => $dpSale->id,
+            'method' => 'TRANSFER_BCA',
+            'account_code' => '1-102',
+            'amount' => 300000,
+            'net_received' => 300000,
+        ]);
+
+        $report = app(DailyReportService::class)->dailyCash($date);
+        $row = collect($report['cashiers'])->firstWhere('cashier_name', $cashier->name);
+
+        $this->assertNotNull($row);
+        $this->assertSame(3, $row['sales_count']);
+        $this->assertEquals(2600000.0, $row['sales_total']);
+        $this->assertEquals([
+            'TUNAI' => 200000.0,
+            'TRANSFER' => 300000.0,
+            'QRIS' => 0.0,
+            'PIUTANG' => 2100000.0,
+        ], $row['by_method']);
+        $this->assertEquals($row['sales_total'], round(array_sum($row['by_method']), 2));
+    }
 }

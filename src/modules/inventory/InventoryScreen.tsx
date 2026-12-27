@@ -48,6 +48,7 @@ import {
 } from '../../shared/types';
 import { formatRupiah } from '../../shared/utils/formatters';
 import { matchesProductQuery } from '../../shared/utils/productMatcher';
+import { collectUniqueRings, formatRingLabel, normalizeRingCode } from '../../shared/utils/ringFormat';
 import { 
   calculateInventoryValuation, 
   canSafelyDeleteProduct 
@@ -240,11 +241,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   }, [products]);
 
   const uniqueRings = useMemo(() => {
-    const rings = new Set<string>();
-    products.forEach((p) => {
-      if (p.ring) rings.add(p.ring);
-    });
-    return Array.from(rings).sort();
+    return collectUniqueRings(products.map((p) => p.ring));
   }, [products]);
 
   const stockStatusCounts = useMemo(() => {
@@ -310,7 +307,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
       if (selectedBrand !== 'ALL' && p.brand !== selectedBrand) return false;
 
       // Ring filter
-      if (selectedRing !== 'ALL' && p.ring !== selectedRing) return false;
+      if (selectedRing !== 'ALL' && normalizeRingCode(p.ring) !== selectedRing) return false;
 
       // Stock & availability status filter
       const stock = p.stock || p.product_quantity || 0;
@@ -1029,7 +1026,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   <option value="ALL">Semua Ring ({uniqueRings.length})</option>
                   {uniqueRings.map((r) => (
                     <option key={r} value={r}>
-                      {/^R/i.test(r) ? r : `R${r}`}
+                      {formatRingLabel(r)}
                     </option>
                   ))}
                 </select>

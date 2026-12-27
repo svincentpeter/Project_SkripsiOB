@@ -96,15 +96,42 @@ class PeriodClosingService
                 $draft->debit(self::RETAINED_EARNINGS, -$netIncome, "Rugi bersih s/d {$end} ke Laba Ditahan");
             }
 
-            // Tutup buku akhir tahun (Desember): saldo Prive Pemilik (3-103) ditutup ke Laba Ditahan (3-102)
-            // agar di awal tahun baru (1 Januari) akun Prive kembali Rp 0 dan tidak menumpuk lintas tahun.
-            $priveBalance = round($priveBalance, 2);
-            if ($isYearEnd && $priveBalance > 0) {
-                $draft->debit(self::RETAINED_EARNINGS, $priveBalance, "Tutup Prive Pemilik akhir tahun {$period} ke Laba Ditahan");
-                $draft->credit(self::DRAWINGS, $priveBalance, "Tutup Prive Pemilik akhir tahun {$period}");
-            } elseif ($isYearEnd && $priveBalance < 0) {
-                $draft->debit(self::DRAWINGS, -$priveBalance, "Tutup saldo kredit Prive akhir tahun {$period}");
-                $draft->credit(self::RETAINED_EARNINGS, -$priveBalance, "Penyesuaian penutupan Prive akhir tahun {$period} ke Laba Ditahan");
+            // Tutup buku akhir tahun (Desember): tutup penuh saldo Prive Pemilik (3-103) ke Laba Ditahan (3-102).
+            // Untuk bulan non-Desember: jika Desember tahun sebelumnya terlewat sehingga masih ada saldo Prive tahun lalu,
+            // tutup HANYA porsi tahun lalu (s/d 31 Des tahun sebelumnya, dikurangi penutupan yang sudah terjadi tahun ini)
+            // dan biarkan Prive tahun berjalan tetap utuh sampai penutupan Desember.
+            $priveToClose = 0.0;
+            $priveLabel = '';
+            if ($isYearEnd) {
+                $priveToClose = round($priveBalance, 2);
+                $priveLabel = "akhir tahun {$period}";
+            } else {
+                $year = (int) substr($period, 0, 4);
+                $priorYearEnd = ($year - 1).'-12-31';
+                $priorDrawings = LedgerBalances::forRange(null, $priorYearEnd)
+                    ->first(fn (AccountBalance $b) => $b->account->account_code === self::DRAWINGS);
+                $priorBalance = $priorDrawings ? $priorDrawings->signed('DEBIT') : 0.0;
+                if (abs($priorBalance) >= 0.005) {
+                    $alreadyClosedInYear = (float) DB::table('journal_items as i')
+                        ->join('journal_entries as e', 'e.id', '=', 'i.journal_entry_id')
+                        ->join('accounts as a', 'a.id', '=', 'i.account_id')
+                        ->where('e.status', 'POSTED')
+                        ->where('a.account_code', self::DRAWINGS)
+                        ->whereIn('e.reference_type', LedgerBalances::CLOSING_TYPES)
+                        ->whereBetween('e.entry_date', ["{$year}-01-01", $end])
+                        ->selectRaw('COALESCE(SUM(i.debit - i.credit), 0) as net')
+                        ->value('net');
+                    $priveToClose = round($priorBalance + $alreadyClosedInYear, 2);
+                    $priveLabel = "tahun lalu (s/d {$priorYearEnd})";
+                }
+            }
+
+            if ($priveToClose > 0) {
+                $draft->debit(self::RETAINED_EARNINGS, $priveToClose, "Tutup Prive Pemilik {$priveLabel} ke Laba Ditahan");
+                $draft->credit(self::DRAWINGS, $priveToClose, "Tutup Prive Pemilik {$priveLabel}");
+            } elseif ($priveToClose < 0) {
+                $draft->debit(self::DRAWINGS, -$priveToClose, "Tutup saldo kredit Prive {$priveLabel}");
+                $draft->credit(self::RETAINED_EARNINGS, -$priveToClose, "Penyesuaian penutupan Prive {$priveLabel} ke Laba Ditahan");
             }
 
             $entry = $draft->isEmpty()

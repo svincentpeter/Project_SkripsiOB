@@ -243,19 +243,24 @@ class OpeningDirectSyncService
     public function deleteInventoryBatch(int $batchId, ?User $user): void
     {
         DB::transaction(function () use ($batchId, $user) {
+            // Baca product_id tanpa kunci lalu kunci Product → ProductBatch (ikuti urutan kunci global).
+            $productId = ProductBatch::where('source_name', self::SOURCE_MARKER)->findOrFail($batchId)->product_id;
+            $product = Product::withTrashed()->lockForUpdate()->findOrFail($productId);
             $batch = ProductBatch::where('source_name', self::SOURCE_MARKER)->lockForUpdate()->findOrFail($batchId);
+            if ((int) $batch->product_id !== (int) $product->id) {
+                throw new PosRuleException("Batch {$batch->batch_code} tidak sesuai dengan produk yang dikunci.");
+            }
             if ($batch->purchase_date !== null) {
                 PeriodLock::assertOpen($batch->purchase_date->toDateString());
             }
             if ($syncJournal = $this->findSyncJournal(lock: true)) {
                 PeriodLock::assertOpen($syncJournal->entry_date->toDateString());
             }
-            $hasAlloc = SaleBatchAllocation::where('product_batch_id', $batch->id)->exists();
+            $hasAlloc = SaleBatchAllocation::where('product_batch_id', $batch->id)->sharedLock()->exists();
             if ($hasAlloc || (int) $batch->remaining_qty !== (int) $batch->initial_qty) {
                 throw new PosRuleException("Batch {$batch->batch_code} sudah terpakai oleh transaksi penjualan dan tidak dapat dihapus.");
             }
 
-            $product = Product::withTrashed()->lockForUpdate()->findOrFail($batch->product_id);
             $qty = (int) $batch->initial_qty;
             $newQty = max(0, (int) $product->product_quantity - $qty);
             $product->product_quantity = $newQty;
@@ -346,9 +351,12 @@ class OpeningDirectSyncService
             PeriodLock::assertOpen($row->receivable_date->toDateString());
             if ($row->journal_entry_number !== null) {
                 $linked = JournalEntry::where('entry_number', $row->journal_entry_number)->lockForUpdate()->first();
-                if ($linked !== null) {
-                    PeriodLock::assertOpen($linked->entry_date->toDateString());
+                if ($linked === null || $linked->reference_type !== self::REFERENCE_TYPE) {
+                    throw new PosRuleException(
+                        "Piutang {$row->receivable_number} bukan berasal dari Workspace Saldo Awal (terhubung ke jurnal {$row->journal_entry_number}). Batalkan lewat menu Void Saldo Awal Piutang."
+                    );
                 }
+                PeriodLock::assertOpen($linked->entry_date->toDateString());
             }
             if ((float) $row->paid_amount > 0 || $row->payments()->exists()) {
                 throw new PosRuleException("Piutang {$row->receivable_number} sudah memiliki riwayat pelunasan dan tidak dapat dihapus.");
@@ -426,9 +434,12 @@ class OpeningDirectSyncService
             PeriodLock::assertOpen($row->purchase_date->toDateString());
             if ($row->journal_entry_number !== null) {
                 $linked = JournalEntry::where('entry_number', $row->journal_entry_number)->lockForUpdate()->first();
-                if ($linked !== null) {
-                    PeriodLock::assertOpen($linked->entry_date->toDateString());
+                if ($linked === null || $linked->reference_type !== self::REFERENCE_TYPE) {
+                    throw new PosRuleException(
+                        "Utang {$row->purchase_number} bukan berasal dari Workspace Saldo Awal (terhubung ke jurnal {$row->journal_entry_number}). Batalkan lewat menu Void Saldo Awal Utang."
+                    );
                 }
+                PeriodLock::assertOpen($linked->entry_date->toDateString());
             }
             if ((float) $row->paid_amount > 0 || $row->payments()->exists()) {
                 throw new PosRuleException("Utang {$row->purchase_number} sudah memiliki pembayaran dan tidak dapat dihapus.");

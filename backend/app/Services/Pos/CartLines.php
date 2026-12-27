@@ -11,7 +11,7 @@ use App\Models\User;
  * Menormalkan baris keranjang dari klien menjadi baris yang dihitung server:
  * nama & referensi katalog divalidasi, nilai kotor/diskon/bersih dihitung ulang,
  * produk katalog dikunci, qty dicek terhadap stok, dan harga jual dicek terhadap
- * standar minimal +15% dari HPP patokan batch FIFO.
+ * standar minimal keuntungan merek/global dari HPP patokan batch FIFO.
  */
 class CartLines
 {
@@ -29,7 +29,7 @@ class CartLines
         // keranjang yang berlawanan dengan transaksi lain tidak boleh membentuk siklus deadlock.
         $ids = collect($items)->where('type', 'PRODUCT')->pluck('product_id')->filter()
             ->map(fn ($id) => (int) $id)->unique()->sort()->values();
-        $products = Product::with('activeBatches')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $products = Product::with(['activeBatches', 'brandRelation'])->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
         foreach ($items as $item) {
             $type = $item['type'];
@@ -77,12 +77,14 @@ class CartLines
                 $isInitialPrice = $catalogPrice <= 0;
                 $isUnitPriceOverridden = ! $isInitialPrice && abs($unitPrice - $catalogPrice) > 0.01;
 
-                // Standar minimal keuntungan +15% dari HPP patokan batch tertinggi (dihitung setelah diskon baris).
+                $minMarkupPct = self::formatMarkupPercent($product);
+
+                // Standar minimal keuntungan dari HPP patokan batch tertinggi (dihitung setelah diskon baris).
                 if (($isInitialPrice || $isUnitPriceOverridden || $catalogPrice + 0.01 >= $minSellingPrice)
                     && $referenceHpp > 0
                     && $effectiveUnitPrice + 0.01 < $minSellingPrice) {
                     throw new PosRuleException(
-                        "Harga jual bersih {$product->product_name} ({$rupiah($effectiveUnitPrice)}) kurang dari standar keuntungan minimal 15% dari HPP {$rupiah($referenceHpp)} (minimal {$rupiah($minSellingPrice)})."
+                        "Harga jual bersih {$product->product_name} ({$rupiah($effectiveUnitPrice)}) kurang dari standar keuntungan minimal {$minMarkupPct}% dari HPP {$rupiah($referenceHpp)} (minimal {$rupiah($minSellingPrice)})."
                     );
                 }
 
@@ -115,8 +117,8 @@ class CartLines
 
             if ($type === 'SERVICE' && ! empty($item['service_id'])) {
                 $service = ServiceMaster::find($item['service_id']);
-                if (! $service) {
-                    throw new PosRuleException("Jasa \"{$name}\" tidak ditemukan.");
+                if (! $service || ! $service->is_active) {
+                    throw new PosRuleException("Jasa \"{$name}\" tidak ditemukan atau sudah nonaktif.");
                 }
                 $serviceId = $service->id;
                 $name = $service->service_name;
@@ -149,5 +151,85 @@ class CartLines
         }
 
         return $lines;
+    }
+
+    /**
+     * Memastikan diskon nota (discount_amount) tidak dipakai untuk melanggar batas harga jual minimal
+     * (HPP × (1 + minimumMarkupRate)) maupun batas harga katalog untuk role KASIR.
+     * Alokasi proporsional dalam sen mengikuti SalesReturnService::lineNetAfterNotaDiscount (sisa ke baris terbesar).
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     */
+    public static function enforceNotaDiscount(array $lines, float $notaDiscount, ?User $user = null): void
+    {
+        if ($notaDiscount <= 0) {
+            return;
+        }
+
+        $cents = [];
+        foreach ($lines as $idx => $line) {
+            $lineCents = (int) round((float) $line['net'] * 100);
+            if ($lineCents > 0) {
+                $cents[$idx] = $lineCents;
+            }
+        }
+
+        $subtotalCents = array_sum($cents);
+        if ($subtotalCents <= 0) {
+            return;
+        }
+
+        $notaDiscountCents = (int) round($notaDiscount * 100);
+        $shares = [];
+        foreach ($cents as $idx => $c) {
+            $shares[$idx] = (int) floor(($c * $notaDiscountCents) / $subtotalCents);
+        }
+        $largest = array_keys($cents, max($cents))[0];
+        $shares[$largest] += $notaDiscountCents - array_sum($shares);
+
+        $rupiah = fn (float $v) => 'Rp '.number_format($v, 0, ',', '.');
+
+        foreach ($lines as $idx => $line) {
+            $product = $line['product'] ?? null;
+            if (! $product instanceof Product) {
+                continue;
+            }
+
+            $lineNotaShare = ($shares[$idx] ?? 0) / 100;
+            if ($lineNotaShare <= 0) {
+                continue;
+            }
+
+            $catalogPrice = (float) ($line['catalog_price'] ?? 0);
+            $referenceHpp = (float) ($line['reference_hpp'] ?? 0);
+            $unitPrice = (float) $line['unit_price'];
+            $minSellingPrice = $product->minimumSellingPrice();
+            $minMarkupPct = self::formatMarkupPercent($product);
+
+            $isInitialPrice = $catalogPrice <= 0;
+            $isUnitPriceOverridden = ! $isInitialPrice && abs($unitPrice - $catalogPrice) > 0.01;
+            $effectiveNetUnit = round(($line['net'] - $lineNotaShare) / $line['quantity'], 2);
+
+            if (($isInitialPrice || $isUnitPriceOverridden || $catalogPrice + 0.01 >= $minSellingPrice)
+                && $referenceHpp > 0
+                && $effectiveNetUnit + 0.01 < $minSellingPrice) {
+                throw new PosRuleException(
+                    "Diskon nota membuat harga jual bersih {$product->product_name} ({$rupiah($effectiveNetUnit)}) kurang dari standar keuntungan minimal {$minMarkupPct}% dari HPP {$rupiah($referenceHpp)} (minimal {$rupiah($minSellingPrice)})."
+                );
+            }
+
+            if (! $isInitialPrice && $user?->role === 'KASIR' && $effectiveNetUnit + 0.01 < $catalogPrice) {
+                throw new PosRuleException(
+                    "Role Kasir tidak diizinkan menggunakan diskon nota yang menurunkan harga bersih {$product->product_name} ({$rupiah($effectiveNetUnit)}) di bawah harga standar katalog ({$rupiah($catalogPrice)})."
+                );
+            }
+        }
+    }
+
+    private static function formatMarkupPercent(Product $product): string
+    {
+        $pct = round($product->minimumMarkupRate() * 100, 1);
+
+        return rtrim(rtrim(number_format($pct, 1, '.', ''), '0'), '.');
     }
 }

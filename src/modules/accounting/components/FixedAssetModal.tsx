@@ -21,7 +21,7 @@ const FUNDING_LABEL: Record<FixedAssetFunding, string> = {
 interface FixedAssetModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (input: FixedAssetInput) => Promise<boolean>;
+  onSubmit: (input: FixedAssetInput) => Promise<boolean | string>;
 }
 
 const emptyForm = (): FixedAssetInput => ({
@@ -64,7 +64,7 @@ export const FixedAssetModal: React.FC<FixedAssetModalProps> = ({ isOpen, onClos
     if (base < 0) return setFormError('Nilai residu ditambah akumulasi awal melebihi harga perolehan.');
     setFormError('');
     setSubmitting(true);
-    const ok = await onSubmit({
+    const result = await onSubmit({
       ...form,
       name: form.name.trim(),
       notes: form.notes?.trim() || undefined,
@@ -73,7 +73,11 @@ export const FixedAssetModal: React.FC<FixedAssetModalProps> = ({ isOpen, onClos
       opening_accumulated_depreciation: opening ? form.opening_accumulated_depreciation : undefined,
     });
     setSubmitting(false);
-    if (ok) onClose();
+    if (result === true) {
+      onClose();
+    } else if (typeof result === 'string' && result.trim()) {
+      setFormError(result);
+    }
   };
 
   const field = 'w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none';

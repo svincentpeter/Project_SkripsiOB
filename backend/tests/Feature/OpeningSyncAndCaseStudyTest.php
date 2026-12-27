@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\PosRuleException;
 use App\Models\Customer;
 use App\Models\JournalEntry;
 use App\Models\Product;
 use App\Models\ProductBatch;
+use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Accounting\OpeningDirectSyncService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -388,5 +391,52 @@ class OpeningSyncAndCaseStudyTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_delete_inventory_batch_deletes_untouched_batch_and_rejects_touched_batch(): void
+    {
+        $ban = Product::create([
+            'product_name' => 'Ban Uji Hapus Batch R15',
+            'product_code' => 'DEL-WS-15',
+            'barcode' => '899000200099',
+            'brand' => 'Bridgestone',
+            'product_size' => '195/65 R15',
+            'product_cost' => 500000,
+            'product_price' => 700000,
+            'product_quantity' => 0,
+            'stok_awal' => 0,
+            'product_stock_alert' => 5,
+            'is_active' => true,
+            'branch_id' => 3,
+        ]);
+
+        $service = app(OpeningDirectSyncService::class);
+        $created = $service->saveInventoryBatches([
+            ['product_id' => $ban->id, 'entry_date' => '2026-11-10', 'quantity' => 4, 'unit_cost' => 500000],
+            ['product_id' => $ban->id, 'entry_date' => '2026-11-12', 'quantity' => 3, 'unit_cost' => 520000],
+        ], $this->owner);
+
+        $this->assertSame(7, (int) $ban->fresh()->product_quantity);
+        $this->assertSame(7, (int) $ban->fresh()->stok_awal);
+
+        // 1. Batch pertama belum terpakai → bisa dihapus bersih.
+        $service->deleteInventoryBatch($created[0]['id'], $this->owner);
+        $this->assertNull(ProductBatch::find($created[0]['id']));
+        $this->assertSame(3, (int) $ban->fresh()->product_quantity);
+        $this->assertSame(3, (int) $ban->fresh()->stok_awal);
+        $this->assertTrue(StockMovement::where('product_id', $ban->id)
+            ->where('reference_type', 'OPENING_REVERSAL')
+            ->where('reference_id', $created[0]['batch_code'])
+            ->exists());
+
+        // 2. Batch kedua sudah terpakai sebagian → ditolak dengan PosRuleException dan tidak terhapus.
+        ProductBatch::whereKey($created[1]['id'])->update(['remaining_qty' => 2]);
+        try {
+            $service->deleteInventoryBatch($created[1]['id'], $this->owner);
+            $this->fail('Batch yang sudah terpakai seharusnya ditolak saat dihapus.');
+        } catch (PosRuleException $e) {
+            $this->assertStringContainsString('sudah terpakai', $e->getMessage());
+        }
+        $this->assertNotNull(ProductBatch::find($created[1]['id']));
     }
 }

@@ -13,6 +13,7 @@ use App\Services\AccountingEngine;
 use App\Services\DocumentNumber;
 use App\Services\FifoCostingService;
 use App\Services\JournalDraft;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -156,6 +157,19 @@ class GoodsReceiptService
                     ?? now()->parse($date)->addDays($supplier?->payment_terms_days ?: 30)->toDateString();
             }
 
+            // Kunci semua baris produk urut id menaik SEBELUM mengambil nomor dokumen GR atau membuat batch FIFO
+            // agar urutan kunci global (Product → DocumentNumber → ProductBatch → JournalEntry) selalu konsisten.
+            $productIds = collect($prepared)->pluck('product_id')->unique()->sort()->values()->all();
+            $lockedProducts = Product::with(['activeBatches', 'brandRelation'])
+                ->whereIn('id', $productIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            if ($lockedProducts->count() !== count($productIds)) {
+                throw (new ModelNotFoundException())->setModel(Product::class);
+            }
+
             $purchase = Purchase::create([
                 'purchase_number' => DocumentNumber::next(Purchase::class, 'purchase_number', 'GR', $date),
                 'supplier_id' => $supplier?->id,
@@ -176,9 +190,15 @@ class GoodsReceiptService
             $draft = new JournalDraft();
             $allBatches = [];
             $isOwner = ($user?->role ?? '') === 'OWNER';
+            $seenProducts = [];
 
             foreach ($prepared as $line) {
-                $product = Product::with(['activeBatches', 'brandRelation'])->findOrFail($line['product_id']);
+                /** @var Product $product */
+                $product = $lockedProducts->get($line['product_id']);
+                if (isset($seenProducts[$product->id])) {
+                    $product->refresh()->load(['activeBatches', 'brandRelation']);
+                }
+                $seenProducts[$product->id] = true;
                 $oldCost = (float) ($product->product_cost ?? 0);
                 $oldPrice = (float) ($product->product_price ?? 0);
                 $qty = $line['quantity'];

@@ -1,33 +1,29 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { 
-  ShoppingCart, 
-  Receipt, 
-  LayoutGrid, 
-  Package, 
-  Wallet, 
-  BookOpen, 
-  FileText, 
-  Search, 
-  ChevronDown, 
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import {
+  ShoppingCart,
+  Receipt,
+  LayoutGrid,
+  Package,
+  Wallet,
+  BookOpen,
+  FileText,
+  ChevronDown,
   RotateCcw,
   HelpCircle,
-  Home,
-  ChevronRight,
   Settings as SettingsIcon,
   CalendarDays,
   ShieldCheck,
-  Store,
-  Boxes,
   LogOut,
-  UserCheck,
   Menu,
-  X
+  X,
+  MoreHorizontal,
 } from 'lucide-react';
-import { ActiveScreen, PermissionKey, RolePermissionsConfig, UserSession } from '../types';
+import { ActiveScreen, RolePermissionsConfig, UserSession } from '../types';
 import { DEFAULT_ROLE_PERMISSIONS } from '../data/mockData';
 import { formatRupiah } from '../utils/formatters';
 import { NotificationBellDropdown } from './NotificationBellDropdown';
 import { isScreenPermittedForRole } from '../../services/authNavigationService';
+import { computeVisibleNavCount } from './navOverflow';
 import logoOmahBan from '../../assets/brand/logo-omah-ban.png';
 
 interface HeaderNavbarProps {
@@ -74,18 +70,13 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
 }) => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
-        setIsUserMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const navContainerRef = useRef<HTMLDivElement>(null);
+  const measureTabRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const measureMoreRef = useRef<HTMLSpanElement>(null);
 
   const navTabs = [
     { 
@@ -151,7 +142,122 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
   };
 
   const visibleNavTabs = navTabs.filter((t) => isScreenAllowed(t.id));
-  const currentTabInfo = navTabs.find((t) => t.id === activeScreen) || navTabs[0];
+  const currentTabInfo = visibleNavTabs.find((t) => t.id === activeScreen) || visibleNavTabs[0] || navTabs[0];
+  const [visibleTabCount, setVisibleTabCount] = useState<number>(visibleNavTabs.length);
+  const tabsSignature = visibleNavTabs.map((t) => `${t.id}:${t.badge ?? ''}`).join('|');
+
+  const recalculateVisibleTabs = useCallback(() => {
+    const container = navContainerRef.current;
+    if (!container) return;
+
+    const containerWidth = Math.floor(container.clientWidth);
+    if (containerWidth <= 0) return;
+
+    const widths = visibleNavTabs.map((_, idx) => {
+      const el = measureTabRefs.current[idx];
+      return el ? Math.ceil(el.getBoundingClientRect().width) : 0;
+    });
+
+    if (widths.some((w) => w <= 0)) return;
+
+    const moreWidth = measureMoreRef.current
+      ? Math.ceil(measureMoreRef.current.getBoundingClientRect().width)
+      : 112;
+
+    const nextCount = computeVisibleNavCount(widths, containerWidth - 4, 6, moreWidth);
+    setVisibleTabCount((prev) => (prev === nextCount ? prev : nextCount));
+  }, [tabsSignature, visibleNavTabs.length]);
+
+  useLayoutEffect(() => {
+    measureTabRefs.current.length = visibleNavTabs.length;
+    recalculateVisibleTabs();
+
+    const container = navContainerRef.current;
+    if (!container) return;
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        recalculateVisibleTabs();
+      });
+      observer.observe(container);
+    }
+
+    const handleWindowResize = () => {
+      recalculateVisibleTabs();
+      if (window.innerWidth >= 640) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleWindowResize);
+
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) recalculateVisibleTabs();
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      window.removeEventListener('resize', handleWindowResize);
+    };
+  }, [recalculateVisibleTabs, visibleNavTabs.length]);
+
+  // Close dropdowns when clicking outside or pressing Escape
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
+        setIsUserMenuOpen(false);
+      }
+      if (moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setIsMoreMenuOpen(false);
+      }
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(target)) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsUserMenuOpen(false);
+        setIsMoreMenuOpen(false);
+        setIsMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const clampedVisibleCount = Math.min(visibleTabCount, visibleNavTabs.length);
+  const primaryTabs = visibleNavTabs.slice(0, clampedVisibleCount);
+  const overflowTabs = visibleNavTabs.slice(clampedVisibleCount);
+  const isActiveInOverflow = overflowTabs.some((t) => t.id === activeScreen);
+  const overflowBadgeTotal = overflowTabs.reduce(
+    (sum, t) => sum + (t.badge ? Number(t.badge) || 1 : 0),
+    0,
+  );
+  const mobileOtherBadgeTotal = visibleNavTabs.reduce(
+    (sum, t) => sum + (t.id !== activeScreen && t.badge ? Number(t.badge) || 1 : 0),
+    0,
+  );
+
+  useEffect(() => {
+    if (overflowTabs.length === 0 && isMoreMenuOpen) {
+      setIsMoreMenuOpen(false);
+    }
+  }, [overflowTabs.length, isMoreMenuOpen]);
+
+  const handleSelectScreen = (screen: ActiveScreen) => {
+    setActiveScreen(screen);
+    setIsMoreMenuOpen(false);
+    setIsMobileMenuOpen(false);
+  };
 
   const getInitials = (name: string) => {
     return name
@@ -165,7 +271,7 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
   return (
     <header className="bg-white sticky top-0 z-40 select-none shadow-xs border-b border-slate-200 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* TIER 1: TOP BAR (Logo + User + Live Telemetry Actions) */}
-      <div className="h-14 px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 border-b border-slate-100 bg-white">
+      <div className="h-14 px-3 sm:px-4 lg:px-6 xl:px-8 flex items-center justify-between gap-2 sm:gap-4 border-b border-slate-100 bg-white">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer min-w-0"
@@ -348,55 +454,275 @@ export const HeaderNavbar: React.FC<HeaderNavbarProps> = ({
         </div>
       </div>
 
-      {/* TIER 2: HORIZONTAL NAVIGATION MENU BAR WITH CLEAR BUTTON BORDERS */}
-      <div className="h-12 px-3 sm:px-4 lg:px-8 flex items-center justify-between bg-slate-50/70 relative">
-        {/* Scrollable Tabs */}
-        <div className="flex-1 min-w-0 overflow-x-auto scrollbar-none py-1 touch-pan-x scroll-smooth">
-          <nav className="flex items-center gap-1.5 w-max pr-6">
-            {visibleNavTabs.map((tab) => {
+      {/* TIER 2: RESPONSIVE PRIORITY+ NAVIGATION BAR (Zero Clipping) */}
+      <div
+        ref={mobileMenuRef}
+        className="min-h-12 px-3 sm:px-4 lg:px-6 xl:px-8 py-1.5 flex items-center justify-between gap-2 sm:gap-3 bg-slate-50/70 relative"
+      >
+        {/* Mobile Navigation Trigger (< sm) */}
+        <div className="flex sm:hidden flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+            aria-expanded={isMobileMenuOpen}
+            aria-haspopup="menu"
+            aria-label="Buka menu navigasi"
+            className={`h-9 max-w-full flex items-center gap-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer focus-ring ${
+              isMobileMenuOpen
+                ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs'
+                : 'bg-white text-slate-800 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            {isMobileMenuOpen ? (
+              <X className="w-4 h-4 shrink-0 text-blue-600" />
+            ) : (
+              <Menu className="w-4 h-4 shrink-0 text-slate-600" />
+            )}
+            <span className="truncate">{currentTabInfo.label}</span>
+            {mobileOtherBadgeTotal > 0 && !isMobileMenuOpen && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white font-mono tabular-nums shrink-0">
+                {mobileOtherBadgeTotal}
+              </span>
+            )}
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+                isMobileMenuOpen ? 'rotate-180 text-blue-600' : ''
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Tablet & Desktop Priority+ Navigation (>= sm) */}
+        <div
+          ref={navContainerRef}
+          className="hidden sm:flex flex-1 min-w-0 items-center relative"
+        >
+          {/* Hidden width-measurement mirror (isolated inside zero-height clipped wrapper) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden"
+          >
+            <div className="flex items-center gap-1.5 w-max">
+              {visibleNavTabs.map((tab, idx) => {
+                const Icon = tab.icon;
+                return (
+                  <span
+                    key={tab.id}
+                    ref={(el) => {
+                      measureTabRefs.current[idx] = el;
+                    }}
+                    className="h-9 inline-flex items-center gap-1.5 px-2.5 xl:px-3 text-xs font-bold rounded-xl border border-transparent shrink-0 whitespace-nowrap"
+                  >
+                    <Icon className="w-3.5 h-3.5 xl:w-4 xl:h-4 shrink-0" />
+                    <span>{tab.label}</span>
+                    {tab.badge && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+              <span
+                ref={measureMoreRef}
+                className="h-9 inline-flex items-center gap-1.5 px-2.5 xl:px-3 text-xs font-bold rounded-xl border border-transparent shrink-0 whitespace-nowrap"
+              >
+                <MoreHorizontal className="w-4 h-4 shrink-0" />
+                <span>Lainnya</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums">
+                  99
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              </span>
+            </div>
+          </div>
+
+          <nav aria-label="Navigasi utama" className="flex items-center gap-1.5 min-w-0">
+            {primaryTabs.map((tab) => {
               const isActive = activeScreen === tab.id;
               const Icon = tab.icon;
 
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveScreen(tab.id)}
-                  className={`h-9 flex items-center gap-1.5 sm:gap-2 px-3 text-xs font-bold rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                  type="button"
+                  onClick={() => handleSelectScreen(tab.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`h-9 flex items-center gap-1.5 px-2.5 xl:px-3 text-xs font-bold rounded-xl border transition-colors shrink-0 cursor-pointer whitespace-nowrap focus-ring ${
                     isActive
-                      ? 'bg-blue-50 text-blue-700 font-extrabold border-blue-300 shadow-2xs'
+                      ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs'
                       : 'bg-white text-slate-700 border-slate-200/90 hover:text-slate-950 hover:border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isActive ? 'text-blue-600' : 'text-slate-500'}`} />
-                  <span className="whitespace-nowrap">{tab.label}</span>
+                  <Icon className={`w-3.5 h-3.5 xl:w-4 xl:h-4 shrink-0 ${isActive ? 'text-blue-600' : 'text-slate-500'}`} />
+                  <span>{tab.label}</span>
                   {tab.badge && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white font-mono">
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white font-mono tabular-nums">
                       {tab.badge}
                     </span>
                   )}
                 </button>
               );
             })}
+
+            {overflowTabs.length > 0 && (
+              <div className="relative shrink-0" ref={moreMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+                  aria-expanded={isMoreMenuOpen}
+                  aria-haspopup="menu"
+                  title={
+                    isActiveInOverflow
+                      ? `Menu lainnya (Aktif: ${currentTabInfo.label})`
+                      : `Tampilkan ${overflowTabs.length} menu lainnya`
+                  }
+                  className={`h-9 flex items-center gap-1.5 px-2.5 xl:px-3 text-xs font-bold rounded-xl border transition-colors shrink-0 cursor-pointer whitespace-nowrap focus-ring ${
+                    isActiveInOverflow || isMoreMenuOpen
+                      ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-200/90 hover:text-slate-950 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <MoreHorizontal
+                    className={`w-4 h-4 shrink-0 ${
+                      isActiveInOverflow || isMoreMenuOpen ? 'text-blue-600' : 'text-slate-500'
+                    }`}
+                  />
+                  <span>Lainnya</span>
+                  {overflowBadgeTotal > 0 ? (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white font-mono tabular-nums">
+                      {overflowBadgeTotal}
+                    </span>
+                  ) : isActiveInOverflow ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+                  ) : null}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                      isMoreMenuOpen ? 'rotate-180 text-blue-600' : 'text-slate-400'
+                    }`}
+                  />
+                </button>
+
+                {isMoreMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Menu navigasi lainnya"
+                    className={`absolute ${
+                      clampedVisibleCount <= 2 ? 'left-0' : 'right-0'
+                    } mt-2 w-72 max-w-[calc(100vw-24px)] bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-50`}
+                  >
+                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Menu Lainnya ({overflowTabs.length})
+                    </div>
+                    <div className="space-y-0.5">
+                      {overflowTabs.map((tab) => {
+                        const isActive = activeScreen === tab.id;
+                        const Icon = tab.icon;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="menuitem"
+                            aria-current={isActive ? 'page' : undefined}
+                            onClick={() => handleSelectScreen(tab.id)}
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer focus-ring ${
+                              isActive
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'text-slate-700 hover:bg-slate-50 hover:text-slate-950'
+                            }`}
+                          >
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                                isActive
+                                  ? 'bg-white border-blue-200 text-blue-600'
+                                  : 'bg-slate-50 border-slate-200/80 text-slate-500'
+                              }`}
+                            >
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold truncate">{tab.label}</div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {tab.breadcrumb[1]}
+                              </div>
+                            </div>
+                            {tab.badge && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white font-mono tabular-nums shrink-0">
+                                {tab.badge}
+                              </span>
+                            )}
+                            {isActive && !tab.badge && (
+                              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </nav>
         </div>
 
-        {/* Sticky Pinned POS Button on mobile & desktop */}
+        {/* Pinned Primary POS CTA */}
         {isScreenAllowed('pos') && (
-          <div className="shrink-0 pl-2 bg-gradient-to-l from-slate-50 via-slate-50 to-transparent sticky right-0 z-10 py-1">
+          <div className="shrink-0">
             <button
-              onClick={() => setActiveScreen('pos')}
-              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              type="button"
+              onClick={() => handleSelectScreen('pos')}
+              className="h-9 flex items-center gap-1.5 px-3 sm:px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer whitespace-nowrap focus-ring"
               title="Buka Terminal Mesin Kasir POS Fullscreen"
             >
               <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Mesin Kasir (POS)</span>
               <span className="inline sm:hidden">Kasir</span>
               {cartCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-blue-800 text-white font-bold">
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-blue-800 text-white font-bold">
                   {cartCount}
                 </span>
               )}
             </button>
+          </div>
+        )}
+
+        {/* Mobile Full-Width Navigation Panel (< sm) */}
+        {isMobileMenuOpen && (
+          <div
+            role="menu"
+            aria-label="Daftar menu navigasi"
+            className="sm:hidden absolute left-0 right-0 top-full bg-white border-b border-slate-200 shadow-xl z-50 p-3 max-h-[calc(100dvh-7rem)] overflow-y-auto"
+          >
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-1.5">
+              {visibleNavTabs.map((tab) => {
+                const isActive = activeScreen === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="menuitem"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => handleSelectScreen(tab.id)}
+                    className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer focus-ring ${
+                      isActive
+                        ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs'
+                        : 'bg-slate-50/60 text-slate-700 border-slate-200/80 hover:bg-slate-100/80'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-600' : 'text-slate-500'}`}
+                    />
+                    <span className="text-xs font-bold truncate flex-1">{tab.label}</span>
+                    {tab.badge && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white font-mono tabular-nums shrink-0">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

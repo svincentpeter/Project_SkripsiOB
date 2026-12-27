@@ -27,6 +27,7 @@ import {
   formatRupiah, 
   parseRupiahInput 
 } from '../../../shared/utils/formatters';
+import { formatRingLabel } from '../../../shared/utils/ringFormat';
 import { MarkupPercentStepper } from '../../../shared/components';
 import {
   calculateMarkupPercent,
@@ -106,7 +107,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setProductName(productToEdit.name || productToEdit.product_name);
       setSizeWidth(productToEdit.size_width || 185);
       setSizeRatio(String(productToEdit.size_ratio || '65'));
-      setRing(productToEdit.ring || 'R15');
+      setRing(formatRingLabel(productToEdit.ring || 'R15') || 'R15');
       setMotif(productToEdit.motif || productToEdit.pattern || '');
       setProductYear(Number(productToEdit.product_year) || 2025);
       setPcd(productToEdit.pcd || '4x100');

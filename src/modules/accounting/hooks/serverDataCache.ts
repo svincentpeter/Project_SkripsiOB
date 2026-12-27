@@ -28,7 +28,7 @@ export const DEFAULT_STALE_MS = 5 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 80;
 
 const dataCache = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new Map<string, { promise: Promise<unknown>; token: symbol }>();
 
 const pruneIfNeeded = (): void => {
   while (dataCache.size > MAX_CACHE_ENTRIES) {
@@ -106,12 +106,16 @@ export const fetchWithServerDataCache = <T>(
   const staleMs = options?.staleMs ?? options?.ttlMs ?? DEFAULT_STALE_MS;
   const freshMs = Math.min(options?.freshMs ?? DEFAULT_FRESH_MS, staleMs);
 
-  if (key && !options?.force && inFlight.has(key)) {
-    return inFlight.get(key) as Promise<T>;
+  if (key && !options?.force) {
+    const existing = inFlight.get(key);
+    if (existing) {
+      return existing.promise as Promise<T>;
+    }
   }
 
+  const reqToken = Symbol();
   const promise = load().then((result) => {
-    if (key) {
+    if (key && inFlight.get(key)?.token === reqToken) {
       const ts = nowProvider();
       dataCache.delete(key);
       dataCache.set(key, {
@@ -126,12 +130,13 @@ export const fetchWithServerDataCache = <T>(
   });
 
   if (key) {
-    inFlight.set(key, promise);
-    promise.finally(() => {
-      if (inFlight.get(key) === promise) {
+    inFlight.set(key, { promise, token: reqToken });
+    const cleanup = () => {
+      if (inFlight.get(key)?.token === reqToken) {
         inFlight.delete(key);
       }
-    });
+    };
+    promise.then(cleanup, cleanup);
   }
 
   return promise;

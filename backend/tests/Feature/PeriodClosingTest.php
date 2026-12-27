@@ -173,4 +173,35 @@ class PeriodClosingTest extends TestCase
         $tbReopened = $reports->trialBalance('2020-12-31');
         $this->assertEquals(400000, $this->row($tbReopened, '3-103')['debit']);
     }
+
+    public function test_skipped_december_closes_only_prior_year_prive_on_january_close_and_does_not_double_close(): void
+    {
+        // Tahun 2020 (Desember dilewati tanpa tutup buku): ada pendapatan 1.000.000 & Prive 300.000.
+        $this->postJournal('2020-11-10', '1-101', '4-101', 1000000);
+        $this->postJournal('2020-11-15', '3-103', '1-101', 300000);
+
+        // Januari 2021: ada pendapatan 500.000 & Prive baru 150.000.
+        $this->postJournal('2021-01-05', '1-101', '4-101', 500000);
+        $this->postJournal('2021-01-10', '3-103', '1-101', 150000);
+
+        $this->postJson('/api/v1/accounting/periods/close', ['period' => '2021-01', 'notes' => 'Tutup Jan 2021 (Des 2020 terlewat)'])
+            ->assertCreated();
+
+        $reports = app(FinancialReportService::class);
+        $tbJan = $reports->trialBalance('2021-01-31');
+        // Hanya Prive 2020 (300.000) yang ditutup ke 3-102; Prive Januari 2021 (150.000) tetap utuh.
+        $this->assertEquals(150000, $this->row($tbJan, '3-103')['debit']);
+        $this->assertEquals(0, $this->row($tbJan, '3-103')['credit']);
+        $this->assertTrue($reports->balanceSheet('2021-01-31')['is_balanced']);
+        $this->assertEquals(0, $reports->equityChanges('2021-01-01', '2021-01-31')['difference']);
+
+        // Tutup Februari 2021 dengan Prive baru 100.000: Prive 2020 tidak boleh ditutup dua kali!
+        $this->postJournal('2021-02-10', '3-103', '1-101', 100000);
+        $this->postJson('/api/v1/accounting/periods/close', ['period' => '2021-02'])
+            ->assertCreated();
+
+        $tbFeb = $reports->trialBalance('2021-02-28');
+        $this->assertEquals(250000, $this->row($tbFeb, '3-103')['debit']);
+        $this->assertTrue($reports->balanceSheet('2021-02-28')['is_balanced']);
+    }
 }

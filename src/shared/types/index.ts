@@ -1179,7 +1179,7 @@ export interface DailyCashierRecap {
   sales_total: number;
   void_count: number;
   void_total: number;
-  by_method: Record<PaymentGroup, number>;
+  by_method: Record<PaymentGroup, number> & { PIUTANG?: number };
 }
 
 export interface DailyCashExpense {

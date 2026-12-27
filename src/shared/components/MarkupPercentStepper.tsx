@@ -81,6 +81,19 @@ export const MarkupPercentStepper: React.FC<MarkupPercentStepperProps> = ({
     }
   };
 
+  const handlePercentInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const parsed = parseFloat(e.currentTarget.value.replace(',', '.'));
+      const candidatePrice =
+        Number.isFinite(parsed) && parsed >= 0
+          ? getPriceFromMarkupPercent(referenceHpp, parsed)
+          : sellingPrice;
+      setDraftPct(null);
+      onChangeSellingPrice(Math.max(effectiveMinPrice, candidatePrice));
+    }
+  };
+
   const displayPctValue = draftPct !== null ? draftPct : String(currentMarkupPct);
 
   return (
@@ -124,12 +137,13 @@ export const MarkupPercentStepper: React.FC<MarkupPercentStepperProps> = ({
         <div className="relative w-20">
           <input
             type="number"
-            step="0.5"
-            min={effectiveMinPct}
+            step="any"
+            min={0}
             aria-label="Persentase keuntungan dari HPP"
             value={displayPctValue}
             onChange={handlePercentInputChange}
             onBlur={handlePercentInputBlur}
+            onKeyDown={handlePercentInputKeyDown}
             className="w-full h-8 bg-white border border-blue-300 rounded-lg pl-2 pr-5 text-center text-slate-900 text-xs font-black font-mono tabular-nums focus:border-blue-600 focus:outline-none"
           />
           <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-xs font-black text-blue-700 pointer-events-none">

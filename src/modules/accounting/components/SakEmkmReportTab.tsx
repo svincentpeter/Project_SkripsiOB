@@ -137,10 +137,26 @@ export const SakEmkmReportTab: React.FC<SakEmkmReportTabProps> = ({ refreshKey =
             <button
               type="button"
               disabled={calk.loading}
-              onClick={() => setWantCalkPackage(true)}
-              className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl cursor-pointer disabled:opacity-50"
+              title={calk.error && wantCalkPackage ? calk.error : undefined}
+              onClick={() => {
+                if (wantCalkPackage || tab === 'calk') {
+                  if (!wantCalkPackage) setWantCalkPackage(true);
+                  calk.reload();
+                } else {
+                  setWantCalkPackage(true);
+                }
+              }}
+              className={`px-3 py-2 text-xs font-bold border rounded-xl cursor-pointer disabled:opacity-50 ${
+                calk.error && wantCalkPackage
+                  ? 'text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-300'
+                  : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
+              }`}
             >
-              {calk.loading ? 'Menyiapkan Paket...' : 'Paket SAK EMKM'}
+              {calk.loading
+                ? 'Menyiapkan Paket...'
+                : calk.error && wantCalkPackage
+                  ? 'Muat Ulang Paket SAK EMKM'
+                  : 'Paket SAK EMKM'}
             </button>
           )}
           {fs && (

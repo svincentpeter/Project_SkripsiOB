@@ -219,6 +219,14 @@ class AccountingReportController extends Controller
             default => '1-102',
         };
 
+        if ($account === '3-101') {
+            abort_unless(
+                $request->user()?->role === 'OWNER',
+                403,
+                'Pelunasan hutang menggunakan Modal Pemilik (3-101) hanya dapat dilakukan oleh Owner.'
+            );
+        }
+
         $journals = $payables->paySupplier(
             (int) $validated['supplier_id'],
             (float) $validated['amount'],

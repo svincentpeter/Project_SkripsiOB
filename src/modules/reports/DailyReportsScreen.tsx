@@ -173,18 +173,22 @@ const DailyCashTab: React.FC<{ ledgerVersion: number }> = ({ ledgerVersion }) =>
                 <th className={th}>Kasir</th>
                 <th className={thr}>Nota</th>
                 {PAYMENT_GROUPS.map((g) => <th key={g} className={thr}>{PAYMENT_GROUP_LABELS[g]}</th>)}
+                <th className={thr}>Piutang (BON/DP)</th>
                 <th className={thr}>Total Nota</th>
                 <th className={thr}>Nota VOID</th>
               </tr>
             }
           >
-            {r.cashiers.length === 0 && <Empty cols={7} />}
+            {r.cashiers.length === 0 && <Empty cols={8} />}
             {/* Server mengelompokkan per user; nama bisa sama (nota lama per nama), jadi kunci baris = urutan. */}
             {r.cashiers.map((c, i) => (
               <tr key={i}>
                 <td className={`${td} font-bold`}>{c.cashier_name}</td>
                 <td className={num}>{c.sales_count}</td>
                 {PAYMENT_GROUPS.map((g) => <td key={g} className={num}>{formatRupiah(c.by_method[g])}</td>)}
+                <td className={`${num} ${(c.by_method.PIUTANG ?? 0) > 0 ? 'text-amber-700 font-semibold' : ''}`}>
+                  {formatRupiah(c.by_method.PIUTANG ?? 0)}
+                </td>
                 <td className={`${num} font-bold`}>{formatRupiah(c.sales_total)}</td>
                 <td className={num}>{c.void_count} ({formatRupiah(c.void_total)})</td>
               </tr>

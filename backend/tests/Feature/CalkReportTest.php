@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\BankReconciliation;
 use App\Models\FixedAsset;
+use App\Models\OpeningReceivable;
 use App\Models\Purchase;
 use App\Models\PurchasePayment;
 use App\Models\PurchaseReturn;
+use App\Models\Sale;
 use App\Services\Accounting\BankReconciliationService;
 use App\Services\Accounting\CashFlowReport;
 use App\Services\Accounting\FinancialReportService;
@@ -216,5 +218,158 @@ class CalkReportTest extends TestCase
     {
         $this->actingAsRole('KASIR');
         $this->getJson(self::URL.'?period=2019-06')->assertForbidden();
+    }
+
+    public function test_calk_includes_historical_voided_receivable_and_excludes_unsynced_workspace_rows(): void
+    {
+        $unique = uniqid();
+        // 1. Piutang nota POS BON di Juni 2019 yang baru di-void di Juli 2019: tetap tampil di CALK Juni, hilang di Juli.
+        $bonSale = Sale::create([
+            'reference' => 'OB3-CALK-'.$unique,
+            'date' => '2019-06-10',
+            'customer_name' => 'PT Void Juli '.$unique,
+            'cashier_name' => 'Kasir Uji',
+            'gross_sales_amount' => 1500000,
+            'discount_amount' => 0,
+            'total_amount' => 1500000,
+            'paid_amount' => 0,
+            'change_amount' => 0,
+            'payment_method' => 'BON',
+            'status' => 'VOID',
+            'transaction_tag' => 'bon',
+            'voided_at' => '2019-07-05 10:00:00',
+        ]);
+        $this->postJournal('2019-06-10', [['1-103', 1500000, 0], ['4-101', 0, 1500000]]);
+        $this->postJournal('2019-07-05', [['4-101', 1500000, 0], ['1-103', 0, 1500000]]);
+        OpeningReceivable::create([
+            'receivable_number' => 'PIU-BON-'.$unique,
+            'sale_id' => $bonSale->id,
+            'source_type' => 'POS_BON',
+            'customer_name' => 'PT Void Juli '.$unique,
+            'receivable_date' => '2019-06-10',
+            'total_amount' => 1500000,
+            'paid_amount' => 0,
+            'status' => 'BATAL',
+            'journal_entry_number' => 'JRN-SYNC-'.$unique,
+            'voided_at' => '2019-07-05 10:00:00',
+        ]);
+
+        // 2. Baris workspace piutang & utang belum disinkron ke COA (journal_entry_number = null): harus dikecualikan.
+        OpeningReceivable::create([
+            'receivable_number' => 'SA-PIU-'.$unique,
+            'customer_name' => 'PT Draft Piutang '.$unique,
+            'receivable_date' => '2019-06-12',
+            'total_amount' => 900000,
+            'paid_amount' => 0,
+            'status' => 'BELUM_LUNAS',
+            'journal_entry_number' => null,
+        ]);
+        Purchase::create([
+            'purchase_number' => 'SA-HUT-'.$unique,
+            'supplier_name' => 'PT Draft Utang '.$unique,
+            'purchase_date' => '2019-06-12',
+            'payment_method' => 'TEMPO',
+            'total_amount' => 700000,
+            'paid_amount' => 0,
+            'status' => 'BELUM_LUNAS',
+            'journal_entry_number' => null,
+        ]);
+
+        $june = $this->getJson(self::URL.'?period=2019-06')->assertOk()->json('data');
+        $policies = implode(' ', array_column($june['policies'], 'body'));
+        $this->assertStringContainsString('BON/DP', $policies);
+        $this->assertStringContainsString('1-103', $policies);
+
+        $juneRec = collect($june['notes']['receivables']['customers']);
+        $this->assertEquals(1500000.0, $juneRec->firstWhere('customer_name', 'PT Void Juli '.$unique)['amount']);
+        $this->assertNull($juneRec->firstWhere('customer_name', 'PT Draft Piutang '.$unique));
+        $this->assertNull(collect($june['notes']['payables']['suppliers'])->firstWhere('supplier_name', 'PT Draft Utang '.$unique));
+
+        $july = $this->getJson(self::URL.'?period=2019-07')->assertOk()->json('data');
+        $this->assertNull(collect($july['notes']['receivables']['customers'])->firstWhere('customer_name', 'PT Void Juli '.$unique));
+
+        // Endpoint daftar piutang mengecualikan baris belum sinkron dari subledger_outstanding & difference, dan melaporkannya di unsynced_outstanding.
+        $listMeta = $this->getJson('/api/v1/accounting/opening-balance/receivables')->assertOk()->json('meta');
+        $this->assertGreaterThanOrEqual(900000.0, (float) $listMeta['unsynced_outstanding']);
+        $this->assertEquals(
+            round((float) $listMeta['subledger_outstanding'] - (float) $listMeta['ledger_balance'], 2),
+            (float) $listMeta['difference']
+        );
+    }
+
+    public function test_voided_standalone_opening_receivable_is_excluded_from_creation_month_calk_while_pos_bon_void_is_kept(): void
+    {
+        $unique = uniqid();
+        $juneBefore = $this->getJson(self::URL.'?period=2019-06')->assertOk()->json('data.notes.receivables');
+        $julyBefore = $this->getJson(self::URL.'?period=2019-07')->assertOk()->json('data.notes.receivables');
+
+        // 1. Saldo awal piutang mandiri (SA-PIU-*) dibuat bulan Juni 2019 lalu di-void di bulan Juli 2019.
+        //    Karena OPENING_REVERSAL dibukukan mundur ke receivable_date (2019-06-10), saldo 1-103 Juni = 0
+        //    sehingga SA-PIU-* yang BATAL TIDAK boleh tampil di CALK Juni 2019.
+        $openingRes = $this->postJson('/api/v1/accounting/opening-balance/receivables', [
+            'customer_name' => 'PT Saldo Awal Void '.$unique,
+            'receivable_date' => '2019-06-10',
+            'amount' => 1200000,
+            'invoice_number' => 'INV-SA-'.$unique,
+        ])->assertCreated();
+        $openingId = $openingRes->json('data.receivable.id');
+
+        $this->postJson("/api/v1/accounting/opening-balance/receivables/{$openingId}/void", [
+            'reason' => 'Salah input saldo awal piutang',
+        ])->assertCreated();
+        OpeningReceivable::whereKey($openingId)->update(['voided_at' => '2019-07-05 10:00:00']);
+
+        // Verifikasi murni SA-PIU-* yang dibatalkan: saldo 1-103 dan other_adjustments Juni tidak berubah (selisih 0).
+        $juneOnlySa = $this->getJson(self::URL.'?period=2019-06')->assertOk()->json('data.notes.receivables');
+        $this->assertNull(collect($juneOnlySa['customers'])->firstWhere('customer_name', 'PT Saldo Awal Void '.$unique));
+        $this->assertEquals($juneBefore['ledger_balance'], $juneOnlySa['ledger_balance']);
+        $this->assertEquals($juneBefore['subledger_total'], $juneOnlySa['subledger_total']);
+        $this->assertEquals($juneBefore['other_adjustments'], $juneOnlySa['other_adjustments']);
+
+        // 2. Nota POS BON dibuat bulan Juni 2019 dan di-void bulan Juli 2019 (POS_SALE_VOID bertanggal Juli 2019):
+        //    saldo 1-103 per akhir Juni masih memuat 850.000, jadi HARUS tetap tampil di CALK Juni dan hilang di Juli.
+        $bonSale = Sale::create([
+            'reference' => 'OB3-BON-'.$unique,
+            'date' => '2019-06-15',
+            'customer_name' => 'CV POS BON Void '.$unique,
+            'cashier_name' => 'Kasir Uji',
+            'gross_sales_amount' => 850000,
+            'discount_amount' => 0,
+            'total_amount' => 850000,
+            'paid_amount' => 0,
+            'change_amount' => 0,
+            'payment_method' => 'BON',
+            'status' => 'VOID',
+            'transaction_tag' => 'bon',
+            'voided_at' => '2019-07-08 09:00:00',
+        ]);
+        $this->postJournal('2019-06-15', [['1-103', 850000, 0], ['4-101', 0, 850000]]);
+        $this->postJournal('2019-07-08', [['4-101', 850000, 0], ['1-103', 0, 850000]]);
+        OpeningReceivable::create([
+            'receivable_number' => 'PIU-POS-'.$unique,
+            'sale_id' => $bonSale->id,
+            'source_type' => 'POS_BON',
+            'customer_name' => 'CV POS BON Void '.$unique,
+            'receivable_date' => '2019-06-15',
+            'total_amount' => 850000,
+            'paid_amount' => 0,
+            'status' => 'BATAL',
+            'journal_entry_number' => 'JRN-BON-'.$unique,
+            'voided_at' => '2019-07-08 09:00:00',
+        ]);
+
+        $june = $this->getJson(self::URL.'?period=2019-06')->assertOk()->json('data.notes.receivables');
+        $juneCustomers = collect($june['customers']);
+        $this->assertNull($juneCustomers->firstWhere('customer_name', 'PT Saldo Awal Void '.$unique));
+        $this->assertEquals(850000.0, $juneCustomers->firstWhere('customer_name', 'CV POS BON Void '.$unique)['amount']);
+        $this->assertEquals(round($juneBefore['ledger_balance'] + 850000, 2), $june['ledger_balance']);
+        $this->assertEquals($juneBefore['other_adjustments'], $june['other_adjustments']);
+
+        $july = $this->getJson(self::URL.'?period=2019-07')->assertOk()->json('data.notes.receivables');
+        $julyCustomers = collect($july['customers']);
+        $this->assertNull($julyCustomers->firstWhere('customer_name', 'PT Saldo Awal Void '.$unique));
+        $this->assertNull($julyCustomers->firstWhere('customer_name', 'CV POS BON Void '.$unique));
+        $this->assertEquals($julyBefore['ledger_balance'], $july['ledger_balance']);
+        $this->assertEquals($julyBefore['other_adjustments'], $july['other_adjustments']);
     }
 }

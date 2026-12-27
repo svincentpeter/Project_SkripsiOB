@@ -8,7 +8,8 @@ use Illuminate\Validation\Rule;
 
 /**
  * Checkout POS: klien hanya mengirim baris keranjang & pembayaran; seluruh total dihitung server.
- * Setiap nota lunas saat checkout (Tunai, Transfer, QRIS, atau kombinasinya).
+ * Mendukung mode transaksi `regular` (lunas penuh: Tunai, Transfer, QRIS, atau split),
+ * `bon` (piutang penuh ke 1-103), dan `dp` (uang muka sebagian + sisa piutang ke 1-103) via `transaction_tag`.
  */
 class PosCheckoutRequest extends FormRequest
 {
@@ -40,7 +41,7 @@ class PosCheckoutRequest extends FormRequest
             'items.*.is_manual' => 'nullable|boolean',
             'items.*.cost_price' => 'nullable|numeric|min:0',
             'discount_amount' => 'nullable|numeric|min:0',
-            // Klien lama yang masih mengirim BON / booking DP ditolak, bukan diabaikan diam-diam.
+            // Field format lama `booking_id` dan `bon` ditolak agar klien memakai `transaction_tag` ('bon' / 'dp').
             'booking_id' => 'prohibited',
             'bon' => 'prohibited',
             'payments' => 'nullable|array',
@@ -57,8 +58,8 @@ class PosCheckoutRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'booking_id.prohibited' => 'Booking DP sudah tidak didukung. Selesaikan nota dengan pembayaran penuh.',
-            'bon.prohibited' => 'Penjualan BON (piutang) sudah tidak didukung. Setiap nota harus lunas saat checkout.',
+            'booking_id.prohibited' => 'Field booking_id (format lama) tidak didukung lagi. Gunakan transaction_tag="dp" dengan pembayaran uang muka untuk transaksi DP.',
+            'bon.prohibited' => 'Field bon (format lama) tidak didukung lagi. Gunakan transaction_tag="bon" dengan data pelanggan untuk transaksi BON (piutang).',
             'payments.*.method.in' => 'Metode pembayaran tidak dikenal. Gunakan Tunai, Transfer, atau QRIS.',
             'payments.*.fee_percentage.prohibited' => 'Persentase fee dihitung server dari pengaturan provider pembayaran. Muat ulang aplikasi kasir.',
         ];

@@ -23,7 +23,7 @@ See the glossary in [docs/ai/workflow-and-gotchas.md](docs/ai/workflow-and-gotch
 | Frontend (SPA) | repo root: `src/`, `index.html`, `vite.config.ts` | React 19, TypeScript 5.8, Vite 6, Tailwind v4, lucide-react, Vitest |
 | Backend (REST API) | `backend/` | Laravel 13, PHP 8.3, Sanctum (bearer tokens), MySQL 8 (Laragon), PHPUnit 12 |
 | Exports | `src/shared/export/` | pdfmake, exceljs, docx, CSV |
-| Payments | `backend/app/Services/Payment/` | Midtrans QRIS (sandbox by default) |
+| Payments | `backend/app/Services/Payment/` | Midtrans QRIS & Snap (sandbox by default) |
 
 Frontend deploys to Vercel (static, `vercel.json`). The backend is not deployed anywhere yet.
 
@@ -76,18 +76,18 @@ The app started fully client-side (localStorage, briefly Supabase) and is being 
 | Feature | Source of truth | Stage |
 |---|---|---|
 | Login, session, role permissions | Server (Sanctum, `role_permissions`) | 1 (done) |
-| POS checkout (Tunai/Transfer/QRIS, split; every sale paid in full), void, partial sales returns (cash refund), sales history, QRIS (settlements in `qris_transactions`), payment providers and fees | Server | 2 (done); payment hardening, transaction corrections 2026-09-30 |
+| POS checkout (`regular`: Tunai/Transfer/QRIS/Midtrans Snap/split; `bon`: credit sale → `1-103`; `dp`: down payment + remaining `1-103`), void, partial sales returns (including BON/DP), sales history, QRIS/Snap (settlements in `qris_transactions`), payment providers and fees | Server | 2 (done); payment hardening, transaction corrections, BON/DP & Snap |
 | Products, categories, services, suppliers, FIFO batches, goods receipt, purchase returns and receipt cancellation, payables, stock opname, Excel import, monthly stock ledger | Server | 3 (done); transaction corrections 2026-09-30 |
 | Expenses, manual journals, journal reversal, account opening balances, period closing & lock | Server | 4 (done) |
 | Financial reports (journals, ledger, trial balance, statements, equity changes, cash flow) | Server, computed per period | 4 (done) |
 | Daily cash report, daily recap, per-cashier recap, dashboard money figures | Server (`/reports/daily-*`, computed from journals) | roadmap SP5 (done) |
-| Cashier shifts, drawer balance (= ledger 1-1000), cash deposits, Prive, capital injections | Server | SP2 cash & bank (done) |
+| Cashier shifts, drawer balance (= ledger 1-101), cash deposits, Prive, capital injections | Server | SP2 cash & bank (done) |
 | Fixed asset register & depreciation, adjusting entries (AJP), bank reconciliation, CALK | Server | SP4 (done) |
-| Store settings (receipt text), parked orders, cart | **Client** (localStorage `ob3_*` keys) | not scheduled |
+| Store settings (receipt text, `default_purchase_ppn_percent`, `cash_drawer_limit`), parked orders, cart | **Client** (localStorage `ob3_*` keys, incl. `ob3_store_settings`) | not scheduled |
 
 Accounting components fetch their own server data (`useServerData`) keyed by the chosen period and by
 `ledgerVersion`, which `App.tsx` increments through `notifyLedgerChanged` whenever a server action returns journals.
-The cash drawer is account 1-1000: every "Kas Laci" figure is its ledger balance, and cash checkout needs an open
+The cash drawer is account 1-101: every "Kas Laci" figure is its ledger balance, and cash checkout needs an open
 cashier shift (`cash_sessions`). See [docs/ai/domain-accounting.md](docs/ai/domain-accounting.md#cash-drawer-and-shifts).
 Details: [docs/ai/architecture.md](docs/ai/architecture.md).
 
@@ -96,14 +96,17 @@ Details: [docs/ai/architecture.md](docs/ai/architecture.md).
 1. **Journals balance.** All server postings go through `JournalDraft` → `AccountingEngine::createEntry`,
    which requires Σdebit = Σcredit to the cent (no tolerance). Never write `journal_entries`/`journal_items` directly.
    `createEntry` also rejects lines that are negative, two-sided or fewer than two, and any date on or before
-   the period lock date (`PeriodLock`), and any entry that would make cash 1-1000 or bank 1-1001 negative.
-2. **Account codes come from the COA.** 33 accounts (1-1002, 2-1004, 4-2000 inactive since 2026-09-30; 4-9100 Retur
-   Penjualan added by `2026_10_03_000001`; 1-1100, 2-1100, 4-3000, 6-1011, 6-1012 added by `2026_10_04_000001`), seeded by `AccountCoaSeeder` (+ migration `2026_09_24_000003`). The frontend has no COA copy; it loads `GET /accounts`. A new account needs only
-   a migration (so existing databases get it) and the seeder.
+   the period lock date (`PeriodLock`), and any entry that would make cash 1-101 or bank 1-102 negative.
+2. **Account codes come from the COA.** 33 accounts standardized to 3-digit codes by migration
+   `2026_11_28_000001_standardize_coa_codes_and_names.php` (`1-101`..`1-105`, `1-201`..`1-202`, `2-101`..`2-103`,
+   `3-101`..`3-103`, `4-101`..`4-103`, `4-201`, `4-901`..`4-902`, `5-101`..`5-102`, `6-101`..`6-112`; `1-103` Piutang
+   Usaha is active for Opening Receivables & POS BON/DP, while `2-103` Uang Muka Pelanggan and `4-103` Pendapatan
+   Surcharge EDC remain inactive for historic journals only), seeded by `AccountCoaSeeder`. The frontend has no COA
+   copy; it loads `GET /accounts`. A new account needs only a migration (so existing databases get it) and the seeder.
    See [docs/ai/domain-accounting.md](docs/ai/domain-accounting.md).
 3. **Stock only moves through services that keep FIFO and the ledger in step.** Stock changes go through
    `FifoCostingService`, the `Inventory/*` services, and `InventoryValueJournal::record()`, so that
-   account 1-2000 = Σ(remaining_qty × batch_cost). Do not edit `product_quantity` or `product_batches` ad hoc.
+   account 1-104 = Σ(remaining_qty × batch_cost). Do not edit `product_quantity` or `product_batches` ad hoc.
    A sale beyond the FIFO batch layers is rejected (422); the inventory opening balance is one-shot and marks
    go-live, after which Excel stock rebuilds are refused.
    See [docs/ai/domain-inventory.md](docs/ai/domain-inventory.md).
@@ -139,6 +142,9 @@ Details: [docs/ai/architecture.md](docs/ai/architecture.md).
 | [docs/ai/domain-inventory.md](docs/ai/domain-inventory.md) | products, FIFO, goods receipt, payables, opname, Excel import |
 | [docs/ai/workflow-and-gotchas.md](docs/ai/workflow-and-gotchas.md) | testing, specs/plans workflow, commits, glossary, known issues |
 | [backend/AGENTS.md](backend/AGENTS.md) | backend conventions |
+
+> [!NOTE]
+> Project_SkripsiOB's production UI uses a **Light Slate/Blue** palette (`bg-white`, `bg-slate-50`, `bg-blue-600`) for daytime workshop readability. Apply the layout, typography, `tabular-nums`, and spacing craft principles from the `unslop` section below without switching screens to dark `#08090a`.
 
 <!-- unslop:start -->
 # unslop · Linear Precision

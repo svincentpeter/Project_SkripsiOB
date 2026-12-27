@@ -100,10 +100,17 @@ export const MidtransSnapModal: React.FC<MidtransSnapModalProps> = ({
 
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const settledFiredRef = useRef<boolean>(false);
+  const successTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cleanup = () => {
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    if (successTimeoutRef.current) {
+      clearTimeout(successTimeoutRef.current);
+      successTimeoutRef.current = null;
+    }
+    settledFiredRef.current = false;
     setIsSettled(false);
     setSnapData(null);
     setSecondsRemaining(900);
@@ -137,11 +144,14 @@ export const MidtransSnapModal: React.FC<MidtransSnapModalProps> = ({
   };
 
   const handlePaymentSuccess = (data: any) => {
+    if (settledFiredRef.current) return;
+    settledFiredRef.current = true;
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     setIsSettled(true);
 
-    setTimeout(() => {
+    successTimeoutRef.current = setTimeout(() => {
+      successTimeoutRef.current = null;
       onSuccess({
         transactionId: data.order_id || orderId,
         orderId,
@@ -167,6 +177,11 @@ export const MidtransSnapModal: React.FC<MidtransSnapModalProps> = ({
   };
 
   const initiateSnap = async () => {
+    if (successTimeoutRef.current) {
+      clearTimeout(successTimeoutRef.current);
+      successTimeoutRef.current = null;
+    }
+    settledFiredRef.current = false;
     setIsLoading(true);
     setErrorMessage(null);
     setIsSettled(false);

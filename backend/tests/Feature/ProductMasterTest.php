@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Brand;
+use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ServiceMaster;
 use App\Services\Inventory\InventoryValueJournal;
@@ -101,5 +103,120 @@ class ProductMasterTest extends TestCase
         $this->getJson('/api/v1/product-categories')->assertOk();
         $this->postJson('/api/v1/product-categories', ['category_code' => 'X', 'category_name' => 'X'])->assertForbidden();
         $this->postJson('/api/v1/products', $this->productPayload())->assertForbidden();
+    }
+
+    public function test_store_and_update_enforce_brand_specific_minimum_markup_with_dynamic_message(): void
+    {
+        $brand = Brand::create([
+            'name' => 'MichelinUji-'.uniqid(),
+            'is_partner' => true,
+            'min_markup_percent' => 25.00,
+            'default_markup_percent' => 30.00,
+        ]);
+
+        // Store dengan nama merek (case-insensitive) & harga +20% (< 25% merek) → ditolak 422 dengan pesan +25%.
+        $this->postJson('/api/v1/products', $this->productPayload([
+            'brand' => strtolower($brand->name),
+            'product_cost' => 1000000,
+            'product_price' => 1200000,
+        ]))->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, '+25%') && ! str_contains($m, '+15%'));
+
+        // Store dengan brand_id & harga +25% (Rp 1.250.000) → berhasil 201.
+        $created = $this->postJson('/api/v1/products', $this->productPayload([
+            'brand' => $brand->name,
+            'brand_id' => $brand->id,
+            'product_cost' => 1000000,
+            'product_price' => 1250000,
+        ]))->assertCreated();
+        $id = $created->json('data.id');
+
+        // Update menurunkan harga ke Rp 1.200.000 (+20% < +25%) → ditolak 422 dengan pesan +25%.
+        $this->putJson("/api/v1/products/{$id}", $this->productPayload([
+            'brand' => $brand->name,
+            'brand_id' => $brand->id,
+            'product_cost' => 1000000,
+            'product_price' => 1200000,
+        ]))->assertStatus(422)
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, '+25%') && ! str_contains($m, '+15%'));
+
+        // Update ke Rp 1.300.000 (+30% >= +25%) → berhasil 200.
+        $this->putJson("/api/v1/products/{$id}", $this->productPayload([
+            'brand' => $brand->name,
+            'brand_id' => $brand->id,
+            'product_cost' => 1000000,
+            'product_price' => 1300000,
+        ]))->assertOk()
+            ->assertJsonPath('data.product_price', '1300000.00');
+    }
+
+    public function test_updating_product_to_unregistered_brand_clears_brand_id_and_allows_global_min_markup_on_pos(): void
+    {
+        $this->alignInventoryLedger();
+        $brand = Brand::create([
+            'name' => 'PirelliUji-'.uniqid(),
+            'is_partner' => true,
+            'min_markup_percent' => 25.00,
+            'default_markup_percent' => 30.00,
+        ]);
+
+        $created = $this->postJson('/api/v1/products', $this->productPayload([
+            'brand' => $brand->name,
+            'brand_id' => $brand->id,
+            'product_cost' => 1000000,
+            'product_price' => 1250000,
+            'initial_batch' => ['source_name' => 'Stok awal merek', 'batch_cost' => 1000000, 'initial_qty' => 4],
+        ]))->assertCreated();
+        $id = $created->json('data.id');
+        $this->assertSame($brand->id, $created->json('data.brand_id'));
+
+        // Ganti ke nama merek yang belum terdaftar di tabel brands (tanpa mengirim brand_id) dan set harga +15%.
+        $unregisteredBrand = 'MerekLokalBebas-'.uniqid();
+        $updated = $this->putJson("/api/v1/products/{$id}", $this->productPayload([
+            'brand' => $unregisteredBrand,
+            'product_cost' => 1000000,
+            'product_price' => 1150000,
+        ]))->assertOk()
+            ->assertJsonPath('data.brand', $unregisteredBrand)
+            ->assertJsonPath('data.brand_id', null)
+            ->assertJsonPath('data.min_selling_price', 1150000);
+
+        $product = Product::findOrFail($id);
+        $this->assertNull($product->brand_id);
+
+        // POS checkout pada +15% (Rp 1.150.000) harus lolos (tidak lagi terkunci +25% merek lama).
+        $this->checkout([
+            'items' => [$this->productLine($product, 1, 1150000)],
+            'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 1150000]],
+        ])->assertCreated()
+            ->assertJsonPath('data.total_amount', 1150000);
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+    }
+
+    public function test_ring_filter_normalizes_bare_and_r_prefixed_values(): void
+    {
+        $tag = uniqid();
+        $bare = $this->postJson('/api/v1/products', $this->productPayload([
+            'product_name' => "Ban Ring Polos {$tag}",
+            'ring' => '15',
+        ]))->assertCreated()->json('data.id');
+
+        $prefixed = $this->postJson('/api/v1/products', $this->productPayload([
+            'product_name' => "Ban Ring R {$tag}",
+            'ring' => 'R15',
+        ]))->assertCreated()->json('data.id');
+
+        $other = $this->postJson('/api/v1/products', $this->productPayload([
+            'product_name' => "Ban Ring Lain {$tag}",
+            'ring' => 'R16',
+        ]))->assertCreated()->json('data.id');
+
+        foreach (['15', 'R15', 'r15'] as $filter) {
+            $ids = collect($this->getJson("/api/v1/products?ring={$filter}&search={$tag}")->assertOk()->json('data'))
+                ->pluck('id')->all();
+            $this->assertContains($bare, $ids, "Filter ring={$filter} harus menemukan ring='15'");
+            $this->assertContains($prefixed, $ids, "Filter ring={$filter} harus menemukan ring='R15'");
+            $this->assertNotContains($other, $ids, "Filter ring={$filter} tidak boleh menemukan ring='R16'");
+        }
     }
 }

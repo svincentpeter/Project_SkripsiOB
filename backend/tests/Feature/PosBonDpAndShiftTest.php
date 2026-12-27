@@ -212,4 +212,86 @@ class PosBonDpAndShiftTest extends TestCase
             ->json('data');
         $this->assertFalse(collect($pendingAfter)->contains('id', $sessionId));
     }
+
+    public function test_bon_and_dp_checkout_generates_piu_before_jrn_and_avoids_redundant_account_update(): void
+    {
+        // Pastikan akun 1-103 sudah aktif terlebih dahulu.
+        Account::where('account_code', '1-103')->update(['is_active' => true]);
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = strtolower($query->sql);
+        });
+
+        // 1. Checkout BON ketika 1-103 sudah aktif: tidak boleh ada UPDATE accounts, dan lock PIU sebelum JRN.
+        $bonRes = $this->actingAs($this->kasir)
+            ->postJson('/api/v1/pos/checkout', [
+                'transaction_tag' => 'bon',
+                'customer_name' => 'Bengkel Lock Order BON',
+                'due_date' => now()->addDays(14)->toDateString(),
+                'items' => [['type' => 'PRODUCT', 'product_id' => $this->product->id, 'name' => $this->product->product_name, 'quantity' => 1, 'unit_price' => 800000]],
+                'payments' => [],
+            ])
+            ->assertCreated();
+
+        $bonSaleId = $bonRes->json('data.id');
+        $bonJournal = JournalEntry::where('reference_id', $bonRes->json('data.reference'))->firstOrFail();
+        $bonRec = OpeningReceivable::where('sale_id', $bonSaleId)->firstOrFail();
+        $this->assertStringStartsWith('PIU-BON-', $bonRec->receivable_number);
+        $this->assertSame($bonJournal->entry_number, $bonRec->journal_entry_number);
+        $this->assertEquals((float) $bonJournal->total_debit, (float) $bonJournal->total_credit);
+
+        $accountUpdates = array_filter($queries, fn ($sql) => str_starts_with($sql, 'update `accounts`'));
+        $this->assertEmpty($accountUpdates, 'Akun 1-103 yang sudah aktif tidak boleh di-UPDATE ulang.');
+
+        $piuLockIdx = null;
+        $jrnLockIdx = null;
+        foreach ($queries as $idx => $sql) {
+            if ($piuLockIdx === null && str_contains($sql, '`opening_receivables`') && str_contains($sql, 'for update')) {
+                $piuLockIdx = $idx;
+            }
+            if ($jrnLockIdx === null && str_contains($sql, '`journal_entries`') && str_contains($sql, 'for update')) {
+                $jrnLockIdx = $idx;
+            }
+        }
+        $this->assertNotNull($piuLockIdx, 'Query lock nomor PIU tidak ditemukan.');
+        $this->assertNotNull($jrnLockIdx, 'Query lock nomor JRN tidak ditemukan.');
+        $this->assertLessThan($jrnLockIdx, $piuLockIdx, 'Urutan kunci harus PIU → JRN, bukan JRN → PIU.');
+
+        // 2. Checkout DP ketika 1-103 nonaktif: akun 1-103 harus diaktifkan kembali, PIU-DP terhubung ke JRN seimbang.
+        Account::where('account_code', '1-103')->update(['is_active' => false]);
+        $queries = [];
+
+        $dpRes = $this->actingAs($this->kasir)
+            ->postJson('/api/v1/pos/checkout', [
+                'transaction_tag' => 'dp',
+                'customer_name' => 'Bengkel Lock Order DP',
+                'due_date' => now()->addDays(7)->toDateString(),
+                'items' => [['type' => 'PRODUCT', 'product_id' => $this->product->id, 'name' => $this->product->product_name, 'quantity' => 1, 'unit_price' => 800000]],
+                'payments' => [['method' => 'TRANSFER_BCA', 'amount' => 250000]],
+            ])
+            ->assertCreated();
+
+        $this->assertTrue((bool) Account::where('account_code', '1-103')->value('is_active'));
+        $dpSaleId = $dpRes->json('data.id');
+        $dpJournal = JournalEntry::where('reference_id', $dpRes->json('data.reference'))->firstOrFail();
+        $dpRec = OpeningReceivable::where('sale_id', $dpSaleId)->firstOrFail();
+        $this->assertStringStartsWith('PIU-DP-', $dpRec->receivable_number);
+        $this->assertSame($dpJournal->entry_number, $dpRec->journal_entry_number);
+        $this->assertEquals((float) $dpJournal->total_debit, (float) $dpJournal->total_credit);
+
+        $dpPiuLockIdx = null;
+        $dpJrnLockIdx = null;
+        foreach ($queries as $idx => $sql) {
+            if ($dpPiuLockIdx === null && str_contains($sql, '`opening_receivables`') && str_contains($sql, 'for update')) {
+                $dpPiuLockIdx = $idx;
+            }
+            if ($dpJrnLockIdx === null && str_contains($sql, '`journal_entries`') && str_contains($sql, 'for update')) {
+                $dpJrnLockIdx = $idx;
+            }
+        }
+        $this->assertNotNull($dpPiuLockIdx);
+        $this->assertNotNull($dpJrnLockIdx);
+        $this->assertLessThan($dpJrnLockIdx, $dpPiuLockIdx);
+    }
 }

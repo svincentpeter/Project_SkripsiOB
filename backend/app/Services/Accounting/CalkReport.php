@@ -74,7 +74,7 @@ class CalkReport
             ['title' => 'Kas dan bank', 'body' => 'Kas terdiri atas Kas Laci (1-101) dan Bank BCA (1-102). Saldo bank dicocokkan dengan rekening koran setiap bulan melalui rekonsiliasi bank; biaya administrasi dan bunga bank yang baru diketahui dari rekening koran dibukukan pada tanggal mutasinya.'],
             ['title' => 'Persediaan', 'body' => 'Persediaan barang dagang diukur sebesar biaya perolehan dengan metode masuk pertama keluar pertama (FIFO). Biaya perolehan mencakup harga faktur pemasok termasuk PPN Masukan, karena entitas bukan PKP sehingga PPN tersebut tidak dapat dikreditkan. Selisih hasil stok opname diakui sebagai Beban Selisih Persediaan (5-102).'],
             ['title' => 'Aset tetap dan penyusutan', 'body' => 'Aset tetap diakui sebesar biaya perolehan dan diukur dengan model biaya tanpa revaluasi. Penyusutan dihitung dengan metode garis lurus atas biaya perolehan dikurangi nilai residu selama umur manfaat dalam bulan, dimulai pada bulan perolehan (bulan penuh), dan dibukukan setiap akhir bulan sebagai Beban Penyusutan Peralatan (6-111) dengan lawan Akumulasi Penyusutan Peralatan (1-202). Aset yang dibawa dari saldo awal disusutkan mulai bulan awal penyusutan yang ditetapkan, atas biaya perolehan dikurangi nilai residu dan akumulasi penyusutan sebelum masuk sistem, selama sisa umur manfaatnya.'],
-            ['title' => 'Pengakuan pendapatan', 'body' => 'Pendapatan penjualan ban dan jasa bengkel diakui pada saat barang diserahkan atau jasa selesai dan dibayar lunas di kasir (tunai, transfer atau QRIS). Potongan harga dan retur penjualan disajikan sebagai pengurang pendapatan, dan biaya MDR QRIS diakui sebagai beban. Pendapatan bunga bank diakui pada saat dikreditkan ke rekening.'],
+            ['title' => 'Pengakuan pendapatan', 'body' => 'Pendapatan penjualan ban dan jasa bengkel diakui pada saat barang diserahkan atau jasa selesai, baik atas penjualan dibayar lunas di kasir (tunai, transfer, atau QRIS) maupun penjualan kredit/uang muka (BON/DP) yang dicatat ke Piutang Usaha (1-103) sebesar bagian yang belum dibayar. Potongan harga dan retur penjualan disajikan sebagai pengurang pendapatan, dan biaya MDR QRIS diakui sebagai beban. Pendapatan bunga bank diakui pada saat dikreditkan ke rekening.'],
             ['title' => 'Beban', 'body' => 'Beban diakui pada saat terjadi (dasar akrual). Pada akhir bulan, beban yang sudah terjadi tetapi belum dibayar dicatat sebagai Beban Yang Masih Harus Dibayar (2-102) dan dapat dibalik otomatis pada tanggal 1 bulan berikutnya; pembayaran di muka dicatat sebagai Beban Dibayar di Muka (1-105) dan dibebankan sesuai periode manfaatnya melalui jurnal penyesuaian.'],
             ['title' => 'Pajak', 'body' => 'Entitas bukan Pengusaha Kena Pajak (non-PKP), sehingga tidak memungut PPN atas penjualan. Sebagai wajib pajak UMKM, entitas dikenai PPh Final sebesar 0,5% dari peredaran bruto berdasarkan PP Nomor 55 Tahun 2022. Sistem belum menghitung atau mencadangkan PPh Final secara otomatis; pajak yang disetor dicatat sebagai Beban Pajak & Retribusi (6-108) pada saat pembayaran.'],
         ];
@@ -173,6 +173,8 @@ class CalkReport
             ->where('purchase_date', '<=', $end)
             ->where(fn ($q) => $q->where('status', '!=', 'BATAL')
                 ->orWhere('purchase_number', 'not like', OpeningSubledgerService::PAYABLE_PREFIX.'-%'))
+            ->where(fn ($q) => $q->where('purchase_number', 'not like', OpeningSubledgerService::PAYABLE_PREFIX.'-%')
+                ->orWhereNotNull('journal_entry_number'))
             ->withSum(['payments as paid_through' => fn ($q) => $q->where('payment_date', '<=', $end)], 'amount')
             ->withSum(['returns as returned_through' => fn ($q) => $q->where('return_date', '<=', $end)], 'payable_amount')
             ->get()
@@ -196,12 +198,17 @@ class CalkReport
     }
 
     /**
-     * Piutang usaha per akhir bulan dari buku pembantu saldo awal piutang dikurangi pelunasan s/d tanggal itu.
+     * Piutang usaha per akhir bulan dari buku pembantu piutang yang sudah tersinkron ke jurnal, dikurangi pelunasan
+     * s/d tanggal itu. Piutang nota POS (BON/DP) yang dibatalkan sesudah akhir bulan tetap tampil pada posisi akhir
+     * bulan itu karena POS_SALE_VOID dibukukan pada tanggal void; sedangkan pembatalan SA-PIU-* (OPENING_REVERSAL)
+     * dibukukan mundur ke tanggal piutang sehingga sudah menihilkan saldo 1-103 pada bulan tersebut.
      */
     private function receivables(string $end, float $ledgerBalance): array
     {
         $customers = OpeningReceivable::where('receivable_date', '<=', $end)
-            ->where('status', '!=', 'BATAL')
+            ->whereNotNull('journal_entry_number')
+            ->where(fn ($q) => $q->where('status', '!=', 'BATAL')
+                ->orWhere(fn ($v) => $v->whereNotNull('sale_id')->where('voided_at', '>', $end.' 23:59:59')))
             ->withSum(['payments as paid_through' => fn ($q) => $q->where('payment_date', '<=', $end)], 'amount')
             ->get()
             ->groupBy('customer_name')

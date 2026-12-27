@@ -616,7 +616,7 @@ export const ThermalReceiptScreen: React.FC<ThermalReceiptScreenProps> = ({
         {/* =========================================================
             RIGHT COLUMN: PREVIEW CANVAS & ACTION TOOLBAR (58%)
             ========================================================= */}
-        <main className={`flex-1 flex flex-col items-center justify-start overflow-y-auto custom-scrollbar bg-slate-100/80 p-3 sm:p-6 ${
+        <section aria-label="Pratinjau dan detail struk" className={`flex-1 flex flex-col items-center justify-start overflow-y-auto custom-scrollbar bg-slate-100/80 p-3 sm:p-6 ${
           mobileTab === 'list' ? 'hidden lg:flex' : 'flex'
         }`}>
           
@@ -1211,7 +1211,7 @@ export const ThermalReceiptScreen: React.FC<ThermalReceiptScreenProps> = ({
               </p>
             </div>
           )}
-        </main>
+        </section>
       </div>
 
       {isReturnModalOpen && activeTx && onSalesReturn && (

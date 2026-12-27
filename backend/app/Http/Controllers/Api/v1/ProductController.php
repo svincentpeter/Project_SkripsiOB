@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\v1;
 use App\Exceptions\PosRuleException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductRequest;
+use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\ProductPriceAudit;
@@ -45,7 +46,16 @@ class ProductController extends Controller
         }
 
         if ($request?->filled('ring')) {
-            $query->where('ring', $request->ring);
+            $rawRing = trim((string) $request->ring);
+            if (preg_match('/^[rR]\s*(\d.*)$/', $rawRing, $m)) {
+                $bare = $m[1];
+                $query->whereIn('ring', [$bare, 'R'.$bare, 'r'.$bare]);
+            } elseif (preg_match('/^(\d.*)$/', $rawRing, $m)) {
+                $bare = $m[1];
+                $query->whereIn('ring', [$bare, 'R'.$bare, 'r'.$bare]);
+            } else {
+                $query->where('ring', $rawRing);
+            }
         }
 
         if ($request?->filled('search')) {
@@ -67,7 +77,7 @@ class ProductController extends Controller
 
     /**
      * Produk baru; stok awal (initial_batch) dijurnal sebagai saldo awal persediaan (Dr 1-104, Cr 3-101).
-     * Jika harga jual diisi (> Rp 0), wajib minimal +15% dari HPP patokan.
+     * Jika harga jual diisi (> Rp 0), wajib memenuhi margin minimal global (+15%) atau standar merek yang lebih tinggi.
      */
     public function store(ProductRequest $request, InventoryValueJournal $valueJournal): JsonResponse
     {
@@ -76,12 +86,19 @@ class ProductController extends Controller
         $reason = trim((string) ($validated['price_change_reason'] ?? ''));
         unset($validated['initial_batch'], $validated['price_change_reason']);
 
+        $brand = self::resolveBrand(isset($validated['brand_id']) ? (int) $validated['brand_id'] : null, $validated['brand'] ?? null);
+        if ($brand && empty($validated['brand_id'])) {
+            $validated['brand_id'] = $brand->id;
+        }
+
         $refHpp = round(max((float) $validated['product_cost'], (float) ($initialBatch['batch_cost'] ?? 0)), 2);
-        $minPrice = round($refHpp * (1 + Product::MIN_MARKUP_RATE), 2);
+        $minRate = self::minimumMarkupRateForBrand($brand);
+        $minPrice = round($refHpp * (1 + $minRate), 2);
+        $minPctLabel = self::formatMarkupPercent($minRate);
         $sellPrice = round((float) $validated['product_price'], 2);
         if ($sellPrice > 0 && $refHpp > 0 && $sellPrice + 0.01 < $minPrice) {
             throw new PosRuleException(
-                'Harga jual produk minimal harus +15% dari HPP Rp '.number_format($refHpp, 0, ',', '.')
+                "Harga jual produk minimal harus +{$minPctLabel}% dari HPP Rp ".number_format($refHpp, 0, ',', '.')
                 .' (minimal Rp '.number_format($minPrice, 0, ',', '.').').'
             );
         }
@@ -158,7 +175,7 @@ class ProductController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Produk berhasil ditambahkan',
-            'data' => self::toApiArray($out['result']->load(['activeBatches', 'category'])),
+            'data' => self::toApiArray($out['result']->load(['activeBatches', 'category', 'brandRelation'])),
             'journal' => $out['journal']?->toApiArray(),
         ], 201);
     }
@@ -177,14 +194,21 @@ class ProductController extends Controller
 
     /**
      * Ubah master data & harga. Stok dan batch FIFO tidak diubah dari sini.
-     * Jika harga jual diisi (> Rp 0), wajib minimal +15% dari HPP patokan batch aktif.
+     * Jika harga jual diisi (> Rp 0), wajib memenuhi margin minimal global (+15%) atau standar merek yang lebih tinggi.
      */
     public function update(ProductRequest $request, $id): JsonResponse
     {
-        $product = Product::with('activeBatches')->findOrFail($id);
+        $product = Product::with(['activeBatches', 'brandRelation'])->findOrFail($id);
         $validated = $request->validated();
         $reason = trim((string) ($validated['price_change_reason'] ?? ''));
         unset($validated['initial_batch'], $validated['price_change_reason']);
+
+        $brand = self::resolveBrand(isset($validated['brand_id']) ? (int) $validated['brand_id'] : null, $validated['brand'] ?? null, $product);
+        if ($brand && empty($validated['brand_id'])) {
+            $validated['brand_id'] = $brand->id;
+        } elseif ($brand === null && empty($validated['brand_id']) && isset($validated['brand']) && strcasecmp(trim((string) $validated['brand']), (string) $product->brand) !== 0) {
+            $validated['brand_id'] = null;
+        }
 
         $oldCost = (float) ($product->product_cost ?? 0);
         $oldPrice = (float) ($product->product_price ?? 0);
@@ -202,11 +226,13 @@ class ProductController extends Controller
         $newPrice = round((float) $validated['product_price'], 2);
         $maxBatchCost = (float) ($product->activeBatches->max('batch_cost') ?? 0);
         $refHpp = round(max($newCost, $maxBatchCost), 2);
-        $minPrice = round($refHpp * (1 + Product::MIN_MARKUP_RATE), 2);
+        $minRate = self::minimumMarkupRateForBrand($brand);
+        $minPrice = round($refHpp * (1 + $minRate), 2);
+        $minPctLabel = self::formatMarkupPercent($minRate);
 
         if ($newPrice > 0 && $refHpp > 0 && $newPrice + 0.01 < $minPrice) {
             throw new PosRuleException(
-                'Harga jual produk minimal harus +15% dari HPP patokan batch Rp '.number_format($refHpp, 0, ',', '.')
+                "Harga jual produk minimal harus +{$minPctLabel}% dari HPP patokan batch Rp ".number_format($refHpp, 0, ',', '.')
                 .' (minimal Rp '.number_format($minPrice, 0, ',', '.').').'
             );
         }
@@ -249,7 +275,7 @@ class ProductController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Produk berhasil diperbarui',
-            'data' => self::toApiArray($product->load(['activeBatches', 'category'])),
+            'data' => self::toApiArray($product->load(['activeBatches', 'category', 'brandRelation'])),
         ]);
     }
 
@@ -339,6 +365,39 @@ class ProductController extends Controller
                 'remaining_qty' => $b->remaining_qty,
             ])->values()->all(),
         ];
+    }
+
+    private static function resolveBrand(?int $brandId, ?string $brandName, ?Product $existing = null): ?Brand
+    {
+        if ($brandId !== null) {
+            return Brand::find($brandId);
+        }
+
+        $trimmed = trim((string) ($brandName ?? ''));
+        if ($trimmed !== '') {
+            $matched = Brand::whereRaw('LOWER(name) = ?', [mb_strtolower($trimmed)])->first();
+            if ($matched) {
+                return $matched;
+            }
+        }
+
+        if ($existing?->brand_id && ($trimmed === '' || mb_strtolower($trimmed) === mb_strtolower((string) $existing->brand))) {
+            return $existing->brandRelation ?? Brand::find($existing->brand_id);
+        }
+
+        return null;
+    }
+
+    private static function minimumMarkupRateForBrand(?Brand $brand): float
+    {
+        return round(max(Product::MIN_MARKUP_RATE * 100, (float) ($brand?->min_markup_percent ?? 0)) / 100, 4);
+    }
+
+    private static function formatMarkupPercent(float $rate): string
+    {
+        $pct = round($rate * 100, 2);
+
+        return rtrim(rtrim(number_format($pct, 2, '.', ''), '0'), '.');
     }
 
     private static function uniqueCode(string $column, string $prefix): string

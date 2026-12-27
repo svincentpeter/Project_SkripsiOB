@@ -84,7 +84,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Daftar pelanggan terdaftar (untuk mode Transaksi DP & Faktur BON)
   const customersReq = useServerData<CustomerItem[]>(
-    () => accountingApi.listCustomers().catch(() => []),
+    () => accountingApi.listCustomers(),
     [isOpen],
     { enabled: isOpen, cacheKey: 'pos:customers', ttlMs: 60_000 }
   );

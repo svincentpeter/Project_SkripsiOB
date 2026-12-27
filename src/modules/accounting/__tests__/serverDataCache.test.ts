@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearServerDataCache,
+  deleteServerDataCacheKey,
   fetchWithServerDataCache,
   inspectServerDataCache,
 } from '../hooks/serverDataCache';
@@ -87,5 +88,89 @@ describe('serverDataCache (Stale-While-Revalidate)', () => {
 
     clearServerDataCache();
     expect(inspectServerDataCache('reports:daily').hasCached).toBe(false);
+  });
+
+  it('does not populate cache when an in-flight request resolves after clearServerDataCache()', async () => {
+    let resolveLoad!: (v: { user: string }) => void;
+    const p = fetchWithServerDataCache(
+      'accounting:tb',
+      () => new Promise<{ user: string }>((resolve) => { resolveLoad = resolve; }),
+    );
+
+    clearServerDataCache();
+    resolveLoad({ user: 'old-session' });
+    await p;
+
+    expect(inspectServerDataCache('accounting:tb').hasCached).toBe(false);
+  });
+
+  it('does not populate cache for cleared prefix while unrelated in-flight key still caches', async () => {
+    let resolveAcc!: (v: string) => void;
+    let resolveRep!: (v: string) => void;
+
+    const pAcc = fetchWithServerDataCache(
+      'accounting:tb',
+      () => new Promise<string>((resolve) => { resolveAcc = resolve; }),
+    );
+    const pRep = fetchWithServerDataCache(
+      'reports:daily',
+      () => new Promise<string>((resolve) => { resolveRep = resolve; }),
+    );
+
+    clearServerDataCache('accounting:');
+    resolveAcc('stale-accounting');
+    resolveRep('fresh-report');
+    await Promise.all([pAcc, pRep]);
+
+    expect(inspectServerDataCache('accounting:tb').hasCached).toBe(false);
+    expect(inspectServerDataCache<string>('reports:daily')).toMatchObject({
+      hasCached: true,
+      cachedData: 'fresh-report',
+    });
+  });
+
+  it('does not let an older in-flight request overwrite cache after deleteServerDataCacheKey or a newer force fetch', async () => {
+    let resolveDeleted!: (v: string) => void;
+    const pDeleted = fetchWithServerDataCache(
+      'accounting:deleted',
+      () => new Promise<string>((resolve) => { resolveDeleted = resolve; }),
+    );
+    deleteServerDataCacheKey('accounting:deleted');
+    resolveDeleted('stale-after-delete');
+    await pDeleted;
+    expect(inspectServerDataCache('accounting:deleted').hasCached).toBe(false);
+
+    let resolveOlder!: (v: string) => void;
+    let resolveNewer!: (v: string) => void;
+
+    const pOlder = fetchWithServerDataCache(
+      'accounting:pl',
+      () => new Promise<string>((resolve) => { resolveOlder = resolve; }),
+    );
+    const pNewer = fetchWithServerDataCache(
+      'accounting:pl',
+      () => new Promise<string>((resolve) => { resolveNewer = resolve; }),
+      { force: true },
+    );
+
+    resolveNewer('newer-data');
+    await pNewer;
+    expect(inspectServerDataCache<string>('accounting:pl').cachedData).toBe('newer-data');
+
+    resolveOlder('older-stale-data');
+    await pOlder;
+    expect(inspectServerDataCache<string>('accounting:pl').cachedData).toBe('newer-data');
+  });
+
+  it('cleans up in-flight entry cleanly when a request rejects', async () => {
+    await expect(
+      fetchWithServerDataCache('accounting:fail', () => Promise.reject(new Error('network down'))),
+    ).rejects.toThrow('network down');
+
+    expect(inspectServerDataCache('accounting:fail').hasCached).toBe(false);
+
+    const retry = await fetchWithServerDataCache('accounting:fail', async () => 'recovered');
+    expect(retry).toBe('recovered');
+    expect(inspectServerDataCache<string>('accounting:fail').cachedData).toBe('recovered');
   });
 });

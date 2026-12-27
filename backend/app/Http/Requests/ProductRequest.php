@@ -24,6 +24,7 @@ class ProductRequest extends FormRequest
             'product_code' => 'nullable|string|max:50|unique:products,product_code,'.$productId,
             'barcode' => 'nullable|string|max:50|unique:products,barcode,'.$productId,
             'brand' => 'required|string|max:50',
+            'brand_id' => 'nullable|integer|exists:brands,id',
             'category_id' => 'nullable|integer|exists:product_categories,id',
             'size_width' => 'nullable|integer',
             'size_ratio' => 'nullable|integer',

@@ -208,4 +208,38 @@ class GoodsReceiptTest extends TestCase
         $this->getJson('/api/v1/purchases')->assertOk();
         $this->postJson('/api/v1/purchases/1/payments', ['amount' => 1, 'account_code' => '1-101'])->assertForbidden();
     }
+
+    public function test_multi_item_out_of_order_and_duplicate_product_receipt_maintains_fifo_parity(): void
+    {
+        $this->alignInventoryLedger();
+        $lower = $this->makeProduct(750000, [[1, 400000, '2026-08-01']]);
+        $higher = $this->makeProduct(900000, [[2, 500000, '2026-08-01']]);
+        $this->assertLessThan($higher->id, $lower->id);
+        $this->alignInventoryLedger();
+
+        // Kirim urutan [higherId, lowerId, higherId] (terbalik + produk duplikat dalam 1 GR).
+        $res = $this->postJson('/api/v1/inventory/restock', [
+            'source_name' => 'Distributor Multi Item',
+            'purchase_date' => '2026-09-20',
+            'payment_method' => 'TEMPO',
+            'items' => [
+                ['product_id' => $higher->id, 'quantity' => 2, 'batch_cost' => 520000, 'selling_price' => 920000],
+                ['product_id' => $lower->id, 'quantity' => 3, 'batch_cost' => 410000],
+                ['product_id' => $higher->id, 'quantity' => 1, 'batch_cost' => 540000, 'selling_price' => 950000],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.purchase.status', 'BELUM_LUNAS')
+            ->assertJsonPath('data.purchase.total_amount', 2810000);
+
+        $this->assertCount(3, $res->json('data.batches'));
+        $this->assertSame(4, $lower->fresh()->product_quantity);
+        $this->assertSame(5, $higher->fresh()->product_quantity);
+        $this->assertEquals(540000.0, (float) $higher->fresh()->product_cost);
+        $this->assertEquals(950000.0, (float) $higher->fresh()->product_price);
+
+        $j = $this->journalByAccount($res->json('data.purchase.purchase_number'), 'PURCHASE');
+        $this->assertEquals(2810000.0, (float) $j['1-104']['debit']);
+        $this->assertEquals(2810000.0, (float) $j['2-101']['credit']);
+        $this->assertEquals(0.0, InventoryValueJournal::summary()['difference']);
+    }
 }

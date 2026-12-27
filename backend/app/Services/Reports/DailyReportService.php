@@ -182,13 +182,17 @@ final class DailyReportService
             $name = $only?->name ?? $first->user?->name ?? $first->cashier_name;
             $live = $group->where('status', '!=', 'VOID');
             $void = $group->where('status', 'VOID');
-            $byMethod = ['TUNAI' => 0.0, 'TRANSFER' => 0.0, 'QRIS' => 0.0];
+            $byMethod = ['TUNAI' => 0.0, 'TRANSFER' => 0.0, 'QRIS' => 0.0, 'PIUTANG' => 0.0];
             foreach ($live as $sale) {
                 foreach ($sale->payments as $payment) {
                     $bucket = self::PAYMENT_GROUPS[$payment->method] ?? null;
                     if ($bucket !== null) {
                         $byMethod[$bucket] += (float) $payment->amount;
                     }
+                }
+                $unpaid = max(0.0, round((float) $sale->total_amount - (float) $sale->payments->sum('amount'), 2));
+                if ($unpaid > 0) {
+                    $byMethod['PIUTANG'] += $unpaid;
                 }
             }
 
